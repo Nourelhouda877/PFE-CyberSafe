@@ -1,0 +1,101 @@
+package com.example.demo.entity;
+
+import java.util.List;
+
+import com.example.demo.Enums.QuizType;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "quizs")
+public class Quiz {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Enumerated(EnumType.STRING)
+    private QuizType type; // NORMAL / FINAL
+
+    @ManyToOne
+    @JoinColumn(name = "session_id")
+    private Session session;
+
+    @ManyToOne
+    @JoinColumn(name = "cours_id")
+    private Cours cours;
+
+    @OneToMany(mappedBy = "quiz")
+    private List<Question> questions;
+
+    @OneToMany(mappedBy = "quiz")
+    private List<Score> scores;
+
+    // ======= Constructors =======
+    public Quiz() {}
+
+    public Quiz(Long id, QuizType type, Session session, Cours cours) {
+        this.id = id;
+        this.type = type;
+        this.session = session;
+        this.cours = cours;
+    }
+
+    // ======= Getters & Setters =======
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public QuizType getType() {
+        return type;
+    }
+
+    public void setType(QuizType type) {
+        this.type = type;
+    }
+
+    public Session getSession() {
+        return session;
+    }
+
+    public void setSession(Session session) {
+        this.session = session;
+    }
+
+    public Cours getCours() {
+        return cours;
+    }
+
+    public void setCours(Cours cours) {
+        this.cours = cours;
+    }
+
+    public List<Question> getQuestions() {
+        return questions;
+    }
+
+    public void setQuestions(List<Question> questions) {
+        this.questions = questions;
+    }
+
+    public List<Score> getScores() {
+        return scores;
+    }
+
+    public void setScores(List<Score> scores) {
+        this.scores = scores;
+    }
+}
