@@ -133,4 +133,9 @@ public class Question {
     public void setUserAnswers(List<UserAnswer> userAnswers) {
         this.userAnswers = userAnswers;
     }
+
+    public String getCorrectOption() {
+        // TODO Auto-generated method stub
+        throw new UnsupportedOperationException("Unimplemented method 'getCorrectOption'");
+    }
 }

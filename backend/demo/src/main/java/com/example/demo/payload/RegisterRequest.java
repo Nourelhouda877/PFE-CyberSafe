@@ -1,8 +1,8 @@
 package com.example.demo.payload;
 
-import com.example.demo.Enums.Niveau;
-import com.example.demo.Enums.Profil;
-import com.example.demo.Enums.Role;
+import com.example.demo.enums.Niveau;
+import com.example.demo.enums.Profil;
+import com.example.demo.enums.Role;
 
 public class RegisterRequest {
     private String email;

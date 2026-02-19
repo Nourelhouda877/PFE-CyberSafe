@@ -2,7 +2,7 @@ package com.example.demo.entity;
 
 import java.util.List;
 
-import com.example.demo.Enums.QuizType;
+import com.example.demo.enums.QuizType;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

@@ -3,9 +3,9 @@ package com.example.demo.entity;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import com.example.demo.Enums.Niveau;
-import com.example.demo.Enums.Profil;
-import com.example.demo.Enums.Role;
+import com.example.demo.enums.Niveau;
+import com.example.demo.enums.Profil;
+import com.example.demo.enums.Role;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

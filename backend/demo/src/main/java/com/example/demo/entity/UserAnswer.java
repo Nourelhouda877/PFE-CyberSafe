@@ -31,7 +31,7 @@ public class UserAnswer {
     public UserAnswer() {}
 
     public UserAnswer(Long id, String selectedOption, Boolean isCorrect, String competenceType,
-                      LocalDateTime dateAnswered, User user, Question question) {
+                    LocalDateTime dateAnswered, User user, Question question) {
         this.id = id;
         this.selectedOption = selectedOption;
         this.isCorrect = isCorrect;

@@ -1,6 +1,6 @@
 package com.example.demo.entity;
 
-import com.example.demo.Enums.RecommandationType;
+import com.example.demo.enums.RecommandationType;
 
 import jakarta.persistence.*;
 import jakarta.persistence.Entity;

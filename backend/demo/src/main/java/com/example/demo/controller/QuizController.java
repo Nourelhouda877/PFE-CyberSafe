@@ -1,10 +1,12 @@
 package com.example.demo.controller;
 
-import com.example.demo.Enums.Niveau;
 import com.example.demo.entity.User;
+import com.example.demo.enums.Niveau;
 import com.example.demo.payload.ApiResponse;
 import com.example.demo.payload.ScoreRequest;
 import com.example.demo.repository.UserRepository;
+import com.example.demo.service.QuizService;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -19,6 +21,11 @@ public class QuizController {
 
     @Autowired
     private UserRepository userRepository;
+    private QuizService quizService;
+
+    public QuizController(QuizService quizService) {
+        this.quizService = quizService;
+    }
 
     @PostMapping("/submit")
     public ResponseEntity<?> submitQuiz(Authentication authentication, @RequestBody ScoreRequest request) {
@@ -43,4 +50,6 @@ public class QuizController {
 
         return ResponseEntity.ok(new ApiResponse(true, "Niveau mis à jour: " + niveau.name()));
     }
+
+    
 }

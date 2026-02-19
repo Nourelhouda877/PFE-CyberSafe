@@ -9,6 +9,11 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.EnumType;
+
+import com.example.demo.enums.Niveau;
+import com.example.demo.enums.Profil;
 
 @Entity
 @Table(name = "sessions")
@@ -20,11 +25,13 @@ public class Session {
 
     private String title;
 
-    private String niveau; // DEBUTANT / INTERMEDIAIRE / PRO
+    @Enumerated(EnumType.STRING)
+    private Niveau niveau; // DEBUTANT / INTERMEDIAIRE / PRO
 
     private Integer ordre;
 
-    private String typeUser; // ENFANT / PROFESSIONNEL
+    @Enumerated(EnumType.STRING)
+    private Profil typeUser; // ENFANT / PROFESSIONNEL
 
     @Column(columnDefinition = "TEXT")
     private String description;
@@ -38,7 +45,7 @@ public class Session {
     // ======= Constructors =======
     public Session() {}
 
-    public Session(Long id, String title, String niveau, Integer ordre, String typeUser, String description) {
+    public Session(Long id, String title, Niveau niveau, Integer ordre, Profil typeUser, String description) {
         this.id = id;
         this.title = title;
         this.niveau = niveau;
@@ -64,11 +71,11 @@ public class Session {
         this.title = title;
     }
 
-    public String getNiveau() {
+    public Niveau getNiveau() {
         return niveau;
     }
 
-    public void setNiveau(String niveau) {
+    public void setNiveau(Niveau niveau) {
         this.niveau = niveau;
     }
 
@@ -80,11 +87,11 @@ public class Session {
         this.ordre = ordre;
     }
 
-    public String getTypeUser() {
+    public Profil getTypeUser() {
         return typeUser;
     }
 
-    public void setTypeUser(String typeUser) {
+    public void setTypeUser(Profil typeUser) {
         this.typeUser = typeUser;
     }
 
@@ -112,3 +119,4 @@ public class Session {
         this.quizs = quizs;
     }
 }
+

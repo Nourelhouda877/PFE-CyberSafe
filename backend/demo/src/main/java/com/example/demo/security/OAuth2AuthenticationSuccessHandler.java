@@ -1,7 +1,7 @@
 package com.example.demo.security;
 
 import com.example.demo.entity.User;
-import com.example.demo.Enums.Role;
+import com.example.demo.enums.Role;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.security.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
