@@ -1,11 +1,20 @@
 package com.example.demo.controller;
 
-import com.example.demo.payload.*;
-import com.example.demo.service.AuthService;
-import com.example.demo.service.PasswordResetService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.demo.payload.ApiResponse;
+import com.example.demo.payload.LoginRequest;
+import com.example.demo.payload.RegisterRequest;
+import com.example.demo.payload.ResetPasswordRequest;
+import com.example.demo.payload.VerifyResetCodeRequest;
+import com.example.demo.service.AuthService;
+import com.example.demo.service.PasswordResetService;
 
 @RestController
 @RequestMapping("/auth")
@@ -30,12 +39,26 @@ public class AuthController {
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody LoginRequest request) {
         String token = passwordResetService.createToken(request.getEmail());
-        return ResponseEntity.ok(new ApiResponse(true, "Token created: " + token));
+        return ResponseEntity.ok(new ApiResponse(true, "Code de vérification envoyé à votre email"));
+    }
+
+    @PostMapping("/verify-reset-code")
+    public ResponseEntity<?> verifyResetCode(@RequestBody VerifyResetCodeRequest request) {
+        try {
+            passwordResetService.verifyResetCode(request);
+            return ResponseEntity.ok(new ApiResponse(true, "Mot de passe réinitialisé avec succès"));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+        }
     }
 
     @PostMapping("/reset-password")
     public ResponseEntity<?> resetPassword(@RequestParam("token") String token, @RequestBody ResetPasswordRequest request) {
-        passwordResetService.resetPassword(token, request);
-        return ResponseEntity.ok(new ApiResponse(true, "Password reset successful"));
+        try {
+            passwordResetService.resetPassword(token, request);
+            return ResponseEntity.ok(new ApiResponse(true, "Mot de passe réinitialisé avec succès"));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+        }
     }
 }

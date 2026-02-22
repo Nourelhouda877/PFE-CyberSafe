@@ -17,6 +17,8 @@ public class PasswordResetToken {
 	private Long id;
 
 	private String token;
+	
+	private String code;
 
 	private LocalDateTime expiryDate;
 
@@ -29,6 +31,13 @@ public class PasswordResetToken {
 
 	public PasswordResetToken(String token, LocalDateTime expiryDate, User user) {
 		this.token = token;
+		this.expiryDate = expiryDate;
+		this.user = user;
+	}
+
+	public PasswordResetToken(String token, String code, LocalDateTime expiryDate, User user) {
+		this.token = token;
+		this.code = code;
 		this.expiryDate = expiryDate;
 		this.user = user;
 	}
@@ -47,6 +56,14 @@ public class PasswordResetToken {
 
 	public void setToken(String token) {
 		this.token = token;
+	}
+
+	public String getCode() {
+		return code;
+	}
+
+	public void setCode(String code) {
+		this.code = code;
 	}
 
 	public LocalDateTime getExpiryDate() {

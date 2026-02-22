@@ -6,6 +6,7 @@ import java.util.List;
 import com.example.demo.enums.Niveau;
 import com.example.demo.enums.Profil;
 import com.example.demo.enums.Role;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -29,6 +30,8 @@ public class User {
 
     private LocalDateTime dateCrea;
 
+    private String nom;
+    private String prenom;
     private String email;
 
     private String password;
@@ -100,6 +103,22 @@ public class User {
         this.dateCrea = dateCrea;
     }
 
+    public String getNom() {
+        return nom;
+    }
+
+    public void setNom(String nom) {
+        this.nom = nom;
+    }
+
+    public String getPrenom() {
+        return prenom;
+    }
+
+    public void setPrenom(String prenom) {
+        this.prenom = prenom;
+    }
+
     public String getEmail() {
         return email;
     }
@@ -108,6 +127,29 @@ public class User {
         this.email = email;
     }
 
+    /**
+     * Retourne un nom complet affichable (nom + prenom, ou fallback email).
+     */
+    public String getFullName() {
+        if (nom != null && !nom.isEmpty() || prenom != null && !prenom.isEmpty()) {
+            return (prenom != null ? prenom : "").trim() + " " + (nom != null ? nom : "").trim();
+        }
+        if (this.email != null && !this.email.isEmpty()) {
+            try {
+                String local = this.email.split("@", 2)[0];
+                String display = local.replaceAll("[._]+", " ");
+                if (display.length() > 0) {
+                    return Character.toUpperCase(display.charAt(0)) + display.substring(1);
+                }
+                return this.email;
+            } catch (Exception e) {
+                return this.email;
+            }
+        }
+        return "";
+    }
+
+    @JsonIgnore
     public String getPassword() {
         return password;
     }

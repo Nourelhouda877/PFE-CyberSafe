@@ -1,13 +1,18 @@
 package com.example.demo.security;
 
-import io.jsonwebtoken.*;
-import io.jsonwebtoken.security.Keys;
+import java.security.Key;
+import java.util.Date;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.security.Key;
-import java.util.Date;
 import com.example.demo.entity.User;
+
+import io.jsonwebtoken.JwtBuilder;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.security.Keys;
 
 @Component
 public class JwtUtil {
@@ -32,6 +37,11 @@ public class JwtUtil {
                 .setIssuedAt(now)
                 .setExpiration(expiry)
                 .claim("email", user.getEmail());
+
+        // include the user id as a claim so frontends can route by id
+        if (user.getId() != null) {
+            b.claim("id", user.getId());
+        }
 
         if (user.getRole() != null) b.claim("role", user.getRole().name());
         if (user.getProfil() != null) b.claim("profil", user.getProfil().name());
