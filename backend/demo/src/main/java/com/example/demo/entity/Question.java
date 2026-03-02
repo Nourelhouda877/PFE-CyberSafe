@@ -135,7 +135,6 @@ public class Question {
     }
 
     public String getCorrectOption() {
-        // TODO Auto-generated method stub
-        throw new UnsupportedOperationException("Unimplemented method 'getCorrectOption'");
+        return correctOpti;
     }
 }

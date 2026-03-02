@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import com.example.demo.entity.Quiz;
 import com.example.demo.entity.User;
 import com.example.demo.enums.Niveau;
 import com.example.demo.payload.ApiResponse;
@@ -10,6 +11,7 @@ import com.example.demo.service.QuizService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,7 +23,8 @@ public class QuizController {
 
     @Autowired
     private UserRepository userRepository;
-    private QuizService quizService;
+    @Autowired
+    private final QuizService quizService;
 
     public QuizController(QuizService quizService) {
         this.quizService = quizService;
@@ -49,6 +52,16 @@ public class QuizController {
         userRepository.save(user);
 
         return ResponseEntity.ok(new ApiResponse(true, "Niveau mis à jour: " + niveau.name()));
+    }
+
+    @PostMapping
+    public Quiz createQuiz(@RequestBody Quiz quiz) {
+        return quizService.createQuiz(quiz);
+    }
+
+    @GetMapping
+    public List<Quiz> getAll() {
+        return (List<Quiz>) quizService.getAllQuiz();
     }
 
     

@@ -8,7 +8,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "admins")
-public class admin {
+public class Admin {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -19,9 +19,9 @@ public class admin {
     private String password;
 
     // ======= Constructors =======
-    public admin() {}
+    public Admin() {}
 
-    public admin(Long id, String email, String password) {
+    public Admin(Long id, String email, String password) {
         this.id = id;
         this.email = email;
         this.password = password;
