@@ -1,376 +1,300 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getUserFromToken } from '../utils/token';
-import api from '../api/axios';
-import { Check, X, Volume2 } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 
-export default function ProfessionalQuiz() {
+const QUIZ_DURATION = 180;
+
+const Shield = ({ style }) => (
+  <svg style={style} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+  </svg>
+);
+
+const ChevronRight = ({ style }) => (
+  <svg style={style} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/>
+  </svg>
+);
+
+const questions = [
+  { id:1, question:"Que signifie HTTPS ?", options:["HyperText Transfer Protocol Secure","High Transfer Text Protocol System","HyperText Transmission Protocol Standard","Hybrid Transfer Protocol Service"], correct:0 },
+  { id:2, question:"Un firewall sert à :", options:["Accélérer la connexion internet","Filtrer le trafic réseau entrant et sortant","Chiffrer les données sur le disque dur","Gérer les mots de passe"], correct:1 },
+  { id:3, question:"Le phishing est :", options:["Un type de virus informatique","Une technique pour accélérer le réseau","Une tentative de vol d'informations par tromperie","Un algorithme de chiffrement"], correct:2 },
+  { id:4, question:"Différence entre authentification et autorisation ?", options:["Ce sont des synonymes","L'authentification vérifie l'identité, l'autorisation vérifie les droits","L'autorisation vérifie l'identité, l'authentification vérifie les droits","Aucune différence technique"], correct:1 },
+  { id:5, question:"Quel est le rôle d'un JWT ?", options:["Chiffrer les bases de données","Transmettre des informations de manière sécurisée entre parties","Bloquer les attaques DDoS","Gérer les sessions serveur"], correct:1 },
+  { id:6, question:"Une attaque XSS permet :", options:["D'intercepter le trafic réseau","D'injecter des scripts malveillants dans une page web","De forcer un mot de passe par brute force","D'accéder physiquement à un serveur"], correct:1 },
+  { id:7, question:"Que signifie OWASP ?", options:["Open Web Application Security Project","Online Worldwide API Security Protocol","Open Wireless Access Security Platform","Organized Web Attack Security Prevention"], correct:0 },
+  { id:8, question:"Différence entre chiffrement symétrique et asymétrique ?", options:["Le symétrique est plus lent","L'asymétrique utilise la même clé pour chiffrer et déchiffrer","Le symétrique utilise une clé unique, l'asymétrique utilise une paire de clés","Aucune différence pratique"], correct:2 },
+  { id:9, question:"Comment sécuriser une API REST ?", options:["Désactiver les logs","Utiliser HTTP au lieu de HTTPS","Authentification, validation des entrées, rate limiting, HTTPS","Supprimer la documentation"], correct:2 },
+  { id:10, question:"Qu'est-ce qu'une attaque Man-in-the-Middle (MitM) ?", options:["Un virus qui se réplique automatiquement","Un attaquant qui intercepte la communication entre deux parties","Une attaque qui surcharge un serveur","Un logiciel espion sur mobile"], correct:1 },
+  { id:11, question:"Quel protocole est utilisé pour sécuriser les emails ?", options:["FTP","SSH","S/MIME ou PGP","Telnet"], correct:2 },
+  { id:12, question:"Qu'est-ce que le principe du moindre privilège ?", options:["Donner tous les droits à tous les utilisateurs","Accorder uniquement les permissions nécessaires à une tâche","Bloquer tous les accès par défaut","Chiffrer toutes les données"], correct:1 },
+  { id:13, question:"Qu'est-ce qu'une injection SQL ?", options:["Un type de ransomware","L'insertion de code malveillant dans une requête SQL","Un protocole réseau sécurisé","Une méthode de compression de données"], correct:1 },
+  { id:14, question:"Que signifie 2FA (Two-Factor Authentication) ?", options:["Utiliser deux mots de passe différents","Vérification d'identité avec deux facteurs distincts","Double chiffrement des données","Deux pare-feux en parallèle"], correct:1 },
+  { id:15, question:"Qu'est-ce qu'un ransomware ?", options:["Un logiciel de sauvegarde automatique","Un malware qui chiffre vos données et demande une rançon","Un outil de surveillance réseau","Un protocole d'authentification"], correct:1 },
+];
+
+function formatTime(s) {
+  return `${Math.floor(s/60).toString().padStart(2,"0")}:${(s%60).toString().padStart(2,"0")}`;
+}
+
+const G = `
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Outfit:wght@300;400;500;600;700&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+button{cursor:pointer;border:none;outline:none;font-family:'Outfit',sans-serif;}
+.orb{font-family:'Orbitron',sans-serif;}
+.gt{background:linear-gradient(135deg,#3b82f6,#8b5cf6,#ec4899);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.glass{background:rgba(255,255,255,0.05);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.1);}
+.grid-bg{background-image:linear-gradient(rgba(59,130,246,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(59,130,246,0.07) 1px,transparent 1px);background-size:50px 50px;}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pop{0%{transform:scale(0.7);opacity:0}70%{transform:scale(1.06)}100%{transform:scale(1);opacity:1}}
+@keyframes scan{0%{transform:translateY(-100%)}100%{transform:translateY(100vh)}}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.fl{animation:float 6s ease-in-out infinite;}
+.fu{animation:fadeUp .5s ease forwards;}
+.pp{animation:pop .6s ease forwards;}
+.sk{animation:shake .4s ease;}
+.opt{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:13px 16px;color:#cbd5e1;font-family:'Outfit',sans-serif;font-size:14px;font-weight:500;text-align:left;width:100%;display:flex;align-items:center;gap:12px;transition:all .2s;}
+.opt:hover:not(:disabled){background:rgba(59,130,246,0.1);border-color:rgba(59,130,246,0.4);transform:translateX(5px);color:#e2e8f0;}
+.oc{background:rgba(34,211,238,0.12)!important;border-color:#22d3ee!important;color:#22d3ee!important;}
+.ow{background:rgba(239,68,68,0.1)!important;border-color:#ef4444!important;color:#ef4444!important;}
+.cbtn{background:linear-gradient(135deg,#3b82f6,#8b5cf6);color:white;font-family:'Outfit',sans-serif;font-weight:700;border-radius:50px;transition:all .2s;}
+.cbtn:hover{transform:scale(1.04);box-shadow:0 0 30px rgba(59,130,246,.5);}
+.gbtn{background:transparent;border:1px solid rgba(255,255,255,0.15);color:#94a3b8;font-family:'Outfit',sans-serif;font-weight:600;border-radius:50px;transition:all .2s;}
+.gbtn:hover{border-color:rgba(255,255,255,0.3);color:#e2e8f0;}
+`;
+
+const pageBg = {
+  minHeight:"100vh",
+  background:"linear-gradient(135deg,#020817 0%,#0f172a 40%,#1e1b4b 100%)",
+  display:"flex", alignItems:"center", justifyContent:"center",
+  padding:20, position:"relative", overflow:"hidden",
+  fontFamily:"'Outfit',sans-serif",
+};
+
+const Blobs = () => <>
+  <div style={{position:"fixed",top:0,left:0,width:"100%",height:"2px",background:"linear-gradient(90deg,transparent,rgba(59,130,246,.7),transparent)",animation:"scan 5s linear infinite",pointerEvents:"none"}}/>
+  <div className="fl" style={{position:"absolute",top:"8%",left:"4%",width:200,height:200,background:"rgba(59,130,246,0.07)",borderRadius:"50%",filter:"blur(60px)"}}/>
+  <div className="fl" style={{position:"absolute",bottom:"8%",right:"4%",width:240,height:240,background:"rgba(139,92,246,0.07)",borderRadius:"50%",filter:"blur(60px)",animationDelay:"1s"}}/>
+</>;
+
+const LogoBadge = ({ small }) => (
+  <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:small?8:12,marginBottom:small?0:28}}>
+    <div style={{width:small?32:44,height:small?32:44,background:"linear-gradient(135deg,#3b82f6,#22d3ee)",borderRadius:small?10:14,display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <Shield style={{width:small?18:24,height:small?18:24,color:"white"}}/>
+    </div>
+    <span className="orb gt" style={{fontSize:small?13:20,fontWeight:900}}>SafeCyber Academy</span>
+  </div>
+);
+
+export default function QuizWithTimer() {
   const navigate = useNavigate();
-  const [user, setUser] = useState(null);
-  const [currentQuestion, setCurrentQuestion] = useState(0);
-  const [score, setScore] = useState(0);
-  const [showResults, setShowResults] = useState(false);
-  const [selectedAnswers, setSelectedAnswers] = useState({});
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState("start");
+  const [current, setCurrent] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [selected, setSelected] = useState(null);
+  const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION);
+  const intervalRef = useRef(null);
 
-  const questions = [
-    // ===== Niveau 1 - Bases (1 point) =====
-    {
-      id: 1,
-      level: 'Niveau 1 - Bases',
-      points: 1,
-      question: 'Que signifie HTTPS ?',
-      type: 'multiple',
-      options: [
-        { text: 'Hyper Text Transfer Protocol Secure', correct: true },
-        { text: 'High Transmission Protocol System', correct: false },
-        { text: 'Host Transfer Secure', correct: false },
-        { text: 'Hyper Tool Private System', correct: false },
-      ],
-    },
-    {
-      id: 2,
-      level: 'Niveau 1 - Bases',
-      points: 1,
-      question: 'Un firewall sert à :',
-      type: 'multiple',
-      options: [
-        { text: 'Accélérer internet', correct: false },
-        { text: 'Bloquer les accès non autorisés', correct: true },
-        { text: 'Nettoyer les virus', correct: false },
-        { text: 'Sauvegarder les données', correct: false },
-      ],
-    },
-    {
-      id: 3,
-      level: 'Niveau 1 - Bases',
-      points: 1,
-      question: 'Le phishing est :',
-      type: 'multiple',
-      options: [
-        { text: 'Une attaque réseau', correct: false },
-        { text: 'Une tentative de vol d\'informations par faux email/site', correct: true },
-        { text: 'Un antivirus', correct: false },
-        { text: 'Un type de cryptage', correct: false },
-      ],
-    },
-    // ===== Niveau 2 - Intermédiaire (2 points) =====
-    {
-      id: 4,
-      level: 'Niveau 2 - Intermédiaire',
-      points: 2,
-      question: 'Différence entre authentification et autorisation ?',
-      type: 'multiple',
-      options: [
-        { text: 'Pas de différence', correct: false },
-        { text: 'Authentification = identité, Autorisation = droits d\'accès', correct: true },
-        { text: 'Authentification = droits, Autorisation = identité', correct: false },
-        { text: 'Les deux sont identiques en cybersécurité', correct: false },
-      ],
-    },
-    {
-      id: 5,
-      level: 'Niveau 2 - Intermédiaire',
-      points: 2,
-      question: 'Quel est le rôle d\'un JWT ?',
-      type: 'multiple',
-      options: [
-        { text: 'Crypter les données sensibles', correct: false },
-        { text: 'Gérer l\'authentification via un token sécurisé', correct: true },
-        { text: 'Protéger les serveurs', correct: false },
-        { text: 'Détecter les virus', correct: false },
-      ],
-    },
-    {
-      id: 6,
-      level: 'Niveau 2 - Intermédiaire',
-      points: 2,
-      question: 'Une attaque XSS permet :',
-      type: 'multiple',
-      options: [
-        { text: 'D\'injecter du JavaScript malveillant dans une page web', correct: true },
-        { text: 'De voler une base de données', correct: false },
-        { text: 'De modifier l\'adresse IP', correct: false },
-        { text: 'De ralentir le réseau', correct: false },
-      ],
-    },
-    // ===== Niveau 3 - Avancé (3 points) =====
-    {
-      id: 7,
-      level: 'Niveau 3 - Avancé',
-      points: 3,
-      question: 'Que signifie OWASP ?',
-      type: 'text',
-      correctAnswer: 'Open Web Application Security Project',
-      hint: 'Deux mots majeurs: O et W',
-    },
-    {
-      id: 8,
-      level: 'Niveau 3 - Avancé',
-      points: 3,
-      question: 'Expliquez brièvement la différence entre chiffrement symétrique et asymétrique',
-      type: 'text',
-      correctAnswer: 'Symétrique = même clé, Asymétrique = clé publique + clé privée',
-      hint: 'Penser aux nombres de clés utilisées',
-    },
-    {
-      id: 9,
-      level: 'Niveau 3 - Avancé',
-      points: 3,
-      question: 'Comment sécuriser une API REST ? (listez au moins 3 méthodes)',
-      type: 'text',
-      correctAnswer: 'HTTPS, JWT, validation des entrées, rate limiting, CORS sécurisé',
-      hint: 'HTTPS, JWT, validation, rate limiting, CORS',
-    },
-  ];
+  const endQuiz = useCallback(() => { clearInterval(intervalRef.current); setPhase("result"); }, []);
+  const nextQuestion = useCallback(() => {
+    if (current < questions.length - 1) { setCurrent(c => c+1); setSelected(null); }
+    else endQuiz();
+  }, [current, endQuiz]);
 
   useEffect(() => {
-    const userData = getUserFromToken();
-    if (!userData) {
-      navigate('/login');
-      return;
-    }
-    if (userData.role !== 'PROFESSIONNEL') {
-      navigate('/dashboard');
-      return;
-    }
-    setUser(userData);
-  }, [navigate]);
-
-  const handleAnswer = (optionIndex) => {
-    if (questions[currentQuestion].type === 'multiple') {
-      const isCorrect = questions[currentQuestion].options[optionIndex].correct;
-      setSelectedAnswers({
-        ...selectedAnswers,
-        [currentQuestion]: isCorrect,
+    if (phase !== "quiz") return;
+    intervalRef.current = setInterval(() => {
+      setTimeLeft(t => {
+        if (t <= 1) { clearInterval(intervalRef.current); nextQuestion(); return 0; }
+        return t - 1;
       });
+    }, 1000);
+    return () => clearInterval(intervalRef.current);
+  }, [phase, nextQuestion]);
 
-      if (isCorrect) {
-        setScore(score + questions[currentQuestion].points);
-      }
-
-      setTimeout(() => {
-        if (currentQuestion < questions.length - 1) {
-          setCurrentQuestion(currentQuestion + 1);
-        } else {
-          setShowResults(true);
-        }
-      }, 500);
-    }
+  const handleAnswer = (idx) => {
+    if (selected !== null) return;
+    setSelected(idx);
+    setAnswers(p => ({...p, [current]: idx}));
+    setTimeout(() => nextQuestion(), 800);
   };
 
-  const handleTextAnswer = (answer) => {
-    const correctAnswer = questions[currentQuestion].correctAnswer.toLowerCase().trim();
-    const userAnswer = answer.toLowerCase().trim();
-    const isCorrect = userAnswer.includes(correctAnswer) || correctAnswer.includes(userAnswer);
+  const score = questions.reduce((a,q,i) => a + (answers[i] === q.correct ? 1 : 0), 0);
+  const pct = Math.round((score / questions.length) * 100);
+  const timeUsed = QUIZ_DURATION - timeLeft;
+  const danger = timeLeft <= 20;
+  const warning = timeLeft <= 45 && timeLeft > 20;
 
-    setSelectedAnswers({
-      ...selectedAnswers,
-      [currentQuestion]: isCorrect,
-    });
+  // force beginner level regardless of score
+  const level = {label:"Débutant 🌱", color:"#94a3b8", desc:"Explorez nos formations pour progresser."};
 
-    if (isCorrect) {
-      setScore(score + questions[currentQuestion].points);
-    }
+  const radius = 30, circ = 2 * Math.PI * radius;
+  const dashOffset = circ * (1 - timeLeft / QUIZ_DURATION);
 
-    setTimeout(() => {
-      if (currentQuestion < questions.length - 1) {
-        setCurrentQuestion(currentQuestion + 1);
-      } else {
-        setShowResults(true);
-      }
-    }, 500);
-  };
+  // ── START ─────────────────────────────────────────────────────────────────
+  if (phase === "start") return (
+    <>
+      <style>{G}</style>
+      <div style={pageBg} className="grid-bg">
+        <Blobs/>
+        <div className="glass fu" style={{borderRadius:24,padding:"44px 40px",maxWidth:520,width:"100%",textAlign:"center"}}>
+          <LogoBadge/>
+          <div style={{fontSize:52,marginBottom:14}}>🛡️</div>
+          <h1 className="orb" style={{color:"#f1f5f9",fontSize:25,fontWeight:900,marginBottom:10}}>
+            Quiz <span className="gt">Cybersécurité</span>
+          </h1>
+          <p style={{color:"#64748b",fontSize:15,marginBottom:36}}>Teste tes connaissances en sécurité informatique</p>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:36}}>
+            {[["📋","15 questions"],["⏱","3 minutes"],["🏆","Badge à gagner"]].map(([icon,label]) => (
+              <div key={label} className="glass" style={{borderRadius:14,padding:"14px 10px",textAlign:"center"}}>
+                <div style={{fontSize:24,marginBottom:6}}>{icon}</div>
+                <div style={{color:"#94a3b8",fontSize:11,fontWeight:600}}>{label}</div>
+              </div>
+            ))}
+          </div>
+          <button className="cbtn" onClick={() => setPhase("quiz")} style={{padding:"15px 0",fontSize:16,width:"100%"}}>
+            Commencer le Quiz →
+          </button>
+          <p style={{color:"#475569",fontSize:12,marginTop:14}}>Le chronomètre démarre dès que vous cliquez</p>
+        </div>
+      </div>
+    </>
+  );
 
-  const getNiveauFromScore = (finalScore) => {
-    if (finalScore <= 5) return 'DEBUTANT';
-    if (finalScore <= 12) return 'INTERMEDIAIRE';
-    return 'PRO';
-  };
-
-  const handleFinish = async () => {
-    setLoading(true);
-    try {
-      const niveau = getNiveauFromScore(score);
-      await api.post('/api/users/level', { niveau });
-      setTimeout(() => {
-        navigate('/dashboard-pro');
-      }, 1000);
-    } catch (error) {
-      console.error('Erreur lors de l\'enregistrement du niveau:', error);
-      alert('Une erreur s\'est produite. Veuillez réessayer.');
-      setLoading(false);
-    }
-  };
-
-  if (!user) {
-    return <div className="flex items-center justify-center h-screen">Chargement...</div>;
+  // ── QUIZ ──────────────────────────────────────────────────────────────────
+  if (phase === "quiz") {
+    const q = questions[current];
+    const prog = (current / questions.length) * 100;
+    return (
+      <>
+        <style>{G}</style>
+        <div style={pageBg} className="grid-bg">
+          <Blobs/>
+          <div className="glass fu" style={{borderRadius:24,padding:"30px 34px",maxWidth:620,width:"100%"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+              <LogoBadge small/>
+              <div className={danger ? "sk" : ""} style={{position:"relative",width:76,height:76}}>
+                <svg width="76" height="76" style={{transform:"rotate(-90deg)"}}>
+                  <circle cx="38" cy="38" r={radius} fill="none" stroke="#1e293b" strokeWidth="5"/>
+                  <circle cx="38" cy="38" r={radius} fill="none"
+                    stroke={danger?"#ef4444":warning?"#f59e0b":"#22d3ee"}
+                    strokeWidth="5" strokeDasharray={circ} strokeDashoffset={dashOffset}
+                    strokeLinecap="round"
+                    style={{transition:"stroke-dashoffset 1s linear,stroke 0.3s"}}
+                  />
+                </svg>
+                <div className="orb" style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:danger?"#ef4444":warning?"#f59e0b":"#22d3ee"}}>
+                  {formatTime(timeLeft)}
+                </div>
+              </div>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:22}}>
+              <div style={{flex:1,background:"#1e293b",borderRadius:4,height:5}}>
+                <div style={{height:5,borderRadius:4,background:"linear-gradient(90deg,#3b82f6,#8b5cf6)",width:`${prog}%`,transition:"width 0.4s ease"}}/>
+              </div>
+              <span className="orb" style={{fontSize:11,color:"#64748b",whiteSpace:"nowrap",fontWeight:700}}>
+                {current+1} / {questions.length}
+              </span>
+            </div>
+            <h2 style={{color:"#f1f5f9",fontSize:18,fontWeight:700,lineHeight:1.55,marginBottom:20}}>{q.question}</h2>
+            <div style={{display:"flex",flexDirection:"column",gap:10}}>
+              {q.options.map((opt,idx) => {
+                let cls = "opt";
+                if (selected !== null) {
+                  if (idx === q.correct) cls += " oc";
+                  else if (idx === selected) cls += " ow";
+                }
+                return (
+                  <button key={idx} className={cls} onClick={() => handleAnswer(idx)} disabled={selected !== null}>
+                    <span className="orb" style={{
+                      width:30,height:30,borderRadius:"50%",
+                      border:`1.5px solid ${selected!==null&&idx===q.correct?"#22d3ee":selected===idx&&selected!==q.correct?"#ef4444":"rgba(255,255,255,0.15)"}`,
+                      display:"flex",alignItems:"center",justifyContent:"center",
+                      fontSize:11,fontWeight:700,flexShrink:0,
+                      color:selected!==null&&idx===q.correct?"#22d3ee":selected===idx&&selected!==q.correct?"#ef4444":"#64748b",
+                    }}>
+                      {["A","B","C","D"][idx]}
+                    </span>
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+            {danger && (
+              <div className="fu" style={{marginTop:16,background:"rgba(239,68,68,0.1)",border:"1px solid rgba(239,68,68,0.35)",borderRadius:12,padding:"10px 16px",color:"#ef4444",fontSize:13,fontWeight:700,textAlign:"center"}}>
+                ⚠️ Temps presque écoulé — passage automatique !
+              </div>
+            )}
+          </div>
+        </div>
+      </>
+    );
   }
 
-  const finalScore = score;
-  const maxScore = questions.reduce((acc, q) => acc + q.points, 0);
-  const percentage = Math.round((finalScore / maxScore) * 100);
-  const finalNiveau = getNiveauFromScore(finalScore);
-
+  // ── RESULT ────────────────────────────────────────────────────────────────
+  const levelRGB = level.color === "#22d3ee" ? "34,211,238" : level.color === "#a78bfa" ? "167,139,250" : "148,163,184";
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-600 to-blue-600 p-4">
-      {!showResults ? (
-        <div className="max-w-2xl mx-auto">
-          {/* Header */}
-          <div className="mb-8">
-            <h1 className="text-4xl font-bold text-white mb-2">Quiz Cybersécurité</h1>
-            <p className="text-purple-100">Déterminez votre niveau d'expertise</p>
+    <>
+      <style>{G}</style>
+      <div style={{...pageBg,alignItems:"flex-start",paddingTop:40,paddingBottom:40}} className="grid-bg">
+        <Blobs/>
+        <div className="glass fu" style={{borderRadius:24,padding:"36px 40px",maxWidth:640,width:"100%",margin:"0 auto"}}>
+          <LogoBadge/>
+          <div style={{textAlign:"center",marginBottom:26}}>
+            <div className="pp" style={{fontSize:52,marginBottom:10}}>🎉</div>
+            <h1 className="orb" style={{color:"#f1f5f9",fontSize:24,fontWeight:900,marginBottom:6}}>
+              Quiz <span className="gt">Terminé !</span>
+            </h1>
+            <p style={{color:level.color,fontSize:15,fontWeight:600}}>{level.desc}</p>
           </div>
-
-          {/* Progress Bar */}
-          <div className="bg-white rounded-lg p-6 mb-6 shadow-lg">
-            <div className="flex justify-between items-center mb-4">
-              <span className="text-sm font-bold text-gray-700">
-                Question {currentQuestion + 1}/{questions.length}
-              </span>
-              <span className="text-sm font-bold text-purple-600">
-                {questions[currentQuestion].level}
-              </span>
-            </div>
-            <div className="w-full bg-gray-200 rounded-full h-2">
-              <div
-                className="bg-gradient-to-r from-purple-600 to-blue-600 h-2 rounded-full transition-all duration-300"
-                style={{ width: `${((currentQuestion + 1) / questions.length) * 100}%` }}
-              />
-            </div>
-            <div className="flex justify-between mt-2 text-xs text-gray-600">
-              <span>Points: {score}/{maxScore}</span>
-              <span className="font-bold">+{questions[currentQuestion].points} pts</span>
-            </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:20}}>
+            {[
+              {label:"Score",value:`${score}/${questions.length}`,color:"#22d3ee",icon:"🎯"},
+              {label:"Réussite",value:`${pct}%`,color:level.color,icon:"📊"},
+              {label:"Temps utilisé",value:formatTime(timeUsed),color:"#a78bfa",icon:"⏱"},
+            ].map(({label,value,color,icon}) => (
+              <div key={label} className="glass" style={{borderRadius:16,padding:"16px 10px",textAlign:"center"}}>
+                <div style={{fontSize:22,marginBottom:6}}>{icon}</div>
+                <div className="orb" style={{color,fontSize:20,fontWeight:900}}>{value}</div>
+                <div style={{color:"#475569",fontSize:11,marginTop:4,fontWeight:600}}>{label}</div>
+              </div>
+            ))}
           </div>
-
-          {/* Question */}
-          <div className="bg-white rounded-lg p-8 shadow-lg">
-            <div className="flex items-start justify-between mb-6">
-              <h2 className="text-2xl font-bold text-gray-800 pr-4">
-                {questions[currentQuestion].question}
-              </h2>
-              <Volume2 className="text-purple-600 flex-shrink-0" size={24} />
-            </div>
-
-            {/* Multiple Choice Options */}
-            {questions[currentQuestion].type === 'multiple' && (
-              <div className="space-y-3">
-                {questions[currentQuestion].options.map((option, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => handleAnswer(idx)}
-                    className="w-full p-4 text-left border-2 border-gray-300 rounded-lg hover:border-purple-600 hover:bg-purple-50 transition-all font-medium text-gray-700 hover:text-purple-700"
-                  >
-                    <span className="inline-block w-6 h-6 rounded-full border-2 border-gray-300 mr-3"></span>
-                    {option.text}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Text Answer */}
-            {questions[currentQuestion].type === 'text' && (
-              <div className="space-y-4">
-                <div className="bg-blue-50 border border-blue-300 rounded-lg p-4">
-                  <p className="text-sm text-blue-800">
-                    <strong>💡 Indice:</strong> {questions[currentQuestion].hint}
-                  </p>
-                </div>
-                <input
-                  id="textAnswer"
-                  type="text"
-                  placeholder="Entrez votre réponse..."
-                  className="w-full p-4 border-2 border-gray-300 rounded-lg focus:outline-none focus:border-purple-600"
-                  onKeyPress={(e) => {
-                    if (e.key === 'Enter') {
-                      handleTextAnswer(e.target.value);
-                    }
-                  }}
-                />
-                <button
-                  onClick={(e) => {
-                    const input = document.getElementById('textAnswer');
-                    handleTextAnswer(input.value);
-                  }}
-                  className="w-full p-3 bg-gradient-to-r from-purple-600 to-blue-600 text-white font-bold rounded-lg hover:shadow-lg transition-all"
-                >
-                  Valider la réponse
-                </button>
-              </div>
-            )}
+          <div style={{textAlign:"center",marginBottom:22,background:`rgba(${levelRGB},0.1)`,border:`1px solid rgba(${levelRGB},0.3)`,borderRadius:14,padding:"12px 20px"}}>
+            <span className="orb" style={{color:level.color,fontSize:15,fontWeight:700}}>Votre Niveau : {level.label}</span>
           </div>
-        </div>
-      ) : (
-        // Results Screen
-        <div className="max-w-2xl mx-auto">
-          <div className="text-center mb-8">
-            <h1 className="text-4xl font-bold text-white mb-4">Quiz Terminé! 🎉</h1>
-          </div>
-
-          <div className="bg-white rounded-lg p-12 shadow-2xl text-center">
-            {/* Score Circle */}
-            <div className="mb-8">
-              <div className="inline-flex items-center justify-center w-48 h-48 rounded-full bg-gradient-to-r from-purple-600 to-blue-600 shadow-lg">
-                <div className="w-44 h-44 rounded-full bg-white flex flex-col items-center justify-center">
-                  <span className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-600 to-blue-600">
-                    {finalScore}/{maxScore}
-                  </span>
-                  <span className="text-gray-600 font-semibold mt-2">{percentage}%</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Level Badge */}
-            <div className="mb-8">
-              <p className="text-gray-600 text-lg mb-3">Votre Niveau :</p>
-              <div
-                className={`inline-block px-8 py-4 rounded-full text-2xl font-bold text-white ${
-                  finalNiveau === 'DEBUTANT'
-                    ? 'bg-yellow-500'
-                    : finalNiveau === 'INTERMEDIAIRE'
-                      ? 'bg-blue-500'
-                      : 'bg-red-500'
-                }`}
-              >
-                {finalNiveau === 'DEBUTANT'
-                  ? '🌟 Débutant'
-                  : finalNiveau === 'INTERMEDIAIRE'
-                    ? '⚡ Intermédiaire'
-                    : '🔥 Expert'}
-              </div>
-            </div>
-
-            {/* Summary */}
-            <div className="bg-gray-100 rounded-lg p-6 mb-8 text-left">
-              <h3 className="font-bold text-lg text-gray-800 mb-4">Résumé de vos réponses :</h3>
-              <div className="space-y-2">
-                {questions.map((q, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-2 hover:bg-gray-200 rounded">
-                    <span className="text-sm text-gray-700">
-                      Question {idx + 1}: {q.question.substring(0, 40)}...
-                    </span>
-                    {selectedAnswers[idx] ? (
-                      <Check className="text-green-500" size={20} />
-                    ) : (
-                      <X className="text-red-500" size={20} />
-                    )}
+          <h3 className="orb" style={{color:"#64748b",fontSize:11,fontWeight:700,marginBottom:12,letterSpacing:1}}>RÉSUMÉ DES RÉPONSES</h3>
+          <div style={{display:"flex",flexDirection:"column",gap:7,maxHeight:290,overflowY:"auto",marginBottom:24,paddingRight:4}}>
+            {questions.map((q,i) => {
+              const ok = answers[i] === q.correct;
+              const na = answers[i] === undefined;
+              return (
+                <div key={i} className="glass" style={{borderRadius:12,padding:"9px 14px",display:"flex",alignItems:"center",gap:10,borderColor:ok?"rgba(34,211,238,0.2)":"rgba(239,68,68,0.15)"}}>
+                  <span style={{fontSize:15}}>{na?"⏰":ok?"✅":"❌"}</span>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{color:"#94a3b8",fontSize:12,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+                      Q{i+1}: {q.question}
+                    </div>
+                    {!ok && !na && <div style={{color:"#22d3ee",fontSize:11,marginTop:2}}>✓ {q.options[q.correct]}</div>}
+                    {na && <div style={{color:"#f59e0b",fontSize:11,marginTop:2}}>Non répondu (temps écoulé)</div>}
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Continue Button */}
-            <button
-              onClick={handleFinish}
-              disabled={loading}
-              className="w-full p-4 bg-gradient-to-r from-purple-600 to-blue-600 text-white text-lg font-bold rounded-lg hover:shadow-lg transition-all disabled:opacity-50"
-            >
-              {loading ? 'Enregistrement en cours...' : 'Continuer vers le tableau de bord'}
-            </button>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{display:"flex",gap:12}}>
+            <button 
+  className="cbtn" 
+  style={{flex:1,padding:"14px",fontSize:15,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} 
+  onClick={() => navigate('/DashboardProDebutant')}
+>
+  Continuer vers le Dashboard
+  <ChevronRight style={{width:18,height:18}}/>
+</button>
           </div>
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }

@@ -23,17 +23,17 @@ export default function AICompilerPrompt() {
       ? "Teste vos connaissances professionnelles en cybersécurité."
       : "Amuse-toi et apprends les bases de la cybersécurité !";
 
-  // Navigation vers le premier quiz selon le rôle
+  // Navigation vers le quiz : uniquement si l'utilisateur est professionnel
   const handleStart = () => {
-    if (role === 'professionnel') {
-      navigate('/quiz/professionnel/1');
-    } else if (role === 'enfant') {
-      navigate('/quiz/enfant/1');
-    } else {
-      // Si rôle inconnu, rediriger vers une page générique ou afficher une alerte.
-      // Ici on redirige vers /quiz/enfant/1 par défaut.
-      navigate('/quiz/enfant/1');
+    const userFromToken = getUserFromToken();
+    if (!userFromToken) return; // pas de token valide
+
+    const roleNormalized = String(userFromToken.role || '').toUpperCase();
+    if (roleNormalized === 'PROFESSIONNEL') {
+      // redirige vers quiz professionnel
+      navigate('/quiz-pro');
     }
+    // sinon rien (ou afficher un message si désiré)
   };
 
   return (
