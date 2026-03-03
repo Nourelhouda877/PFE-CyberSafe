@@ -32,6 +32,13 @@ public class UserController {
     /**
      * Get user profile by id. JWT required. User can only access their own profile (403 otherwise).
      */
+    /**
+     * Retrieve profile information for the given user id.  Access is restricted so that a
+     * user may only read their own data; any attempt to fetch another user's profile will
+     * result in 403 FORBIDDEN.  This endpoint is used by the frontend when a path like
+     * /profile/{userId} is needed.
+     */
+    @org.springframework.security.access.prepost.PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}")
     public ResponseEntity<?> getUser(@PathVariable Long id) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -46,6 +53,24 @@ public class UserController {
         int quizCompleted = userService.getQuizCompletedCount(id);
         Double score = userService.getAverageScore(id);
         UserProfileResponse profile = UserProfileResponse.from(user, quizCompleted, score);
+        return ResponseEntity.ok(profile);
+    }
+
+    /**
+     * Helper that returns the profile of whoever is currently logged in.  The frontend
+     * page `/profile` can call this without needing to know the user's ID upfront.
+     */
+    @org.springframework.security.access.prepost.PreAuthorize("isAuthenticated()")
+    @GetMapping("/me")
+    public ResponseEntity<?> getCurrentUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        User currentUser = userService.getUserByEmail(auth.getName());
+        int quizCompleted = userService.getQuizCompletedCount(currentUser.getId());
+        Double score = userService.getAverageScore(currentUser.getId());
+        UserProfileResponse profile = UserProfileResponse.from(currentUser, quizCompleted, score);
         return ResponseEntity.ok(profile);
     }
 

@@ -1,10 +1,11 @@
 package com.example.demo.service;
 
-import com.example.demo.entity.Quiz;
-import com.example.demo.repository.QuizRepository;
+import java.util.List;
+
 import org.springframework.stereotype.Service;
 
-import java.util.List;
+import com.example.demo.entity.Quiz;
+import com.example.demo.repository.QuizRepository;
 
 @Service
 public class QuizService {
@@ -37,6 +38,15 @@ public class QuizService {
 
     public List<Quiz> getQuizByCoursId(Long coursId){
         return quizRepository.findByCoursId(coursId);
+    }
+
+    /**
+     * Return all quizzes whose parent session matches the given profil and niveau.
+     * This supports the professional/enfant front‑end pages that query by user level.
+     */
+    public List<Quiz> getQuizzesByProfilAndNiveau(com.example.demo.enums.Profil profil,
+                                                  com.example.demo.enums.Niveau niveau){
+        return quizRepository.findBySessionProfilAndSessionNiveau(profil, niveau);
     }
 }
 
