@@ -7,6 +7,7 @@ import com.example.demo.payload.ApiResponse;
 import com.example.demo.payload.ScoreRequest;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.service.QuizService;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -61,7 +62,7 @@ public class QuizController {
 
     @GetMapping
     public List<Quiz> getAll() {
-        return (List<Quiz>) quizService.getAllQuiz();
+        return quizService.getAllQuiz();
     }
 
     

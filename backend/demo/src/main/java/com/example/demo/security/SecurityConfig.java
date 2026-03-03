@@ -59,6 +59,7 @@ public class SecurityConfig {
                 .requestMatchers("/auth/**").permitAll()
                 .requestMatchers("/oauth2/**").permitAll()
                 .requestMatchers("/api/**").authenticated()
+                /*.requestMatchers("/api/questions/**").permitAll()*/
                 .anyRequest().permitAll()
             )
 
