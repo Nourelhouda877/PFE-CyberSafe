@@ -38,6 +38,6 @@ public class SessionService {
     }
 
     public List<Session> getSessionsByProfilAndNiveau(Profil profil, Niveau niveau){
-        return sessionRepository.findByTypeUserAndNiveauOrderByOrdre(profil, niveau);
+        return sessionRepository.findByProfilAndNiveauOrderByOrdre(profil, niveau);
     }
 }

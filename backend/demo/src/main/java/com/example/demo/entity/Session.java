@@ -31,7 +31,7 @@ public class Session {
     private Integer ordre;
 
     @Enumerated(EnumType.STRING)
-    private Profil typeUser; // ENFANT / PROFESSIONNEL
+    private Profil profil; // ENFANT / PROFESSIONNEL
 
     @Column(columnDefinition = "TEXT")
     private String description;
@@ -45,12 +45,12 @@ public class Session {
     // ======= Constructors =======
     public Session() {}
 
-    public Session(Long id, String title, Niveau niveau, Integer ordre, Profil typeUser, String description) {
+    public Session(Long id, String title, Niveau niveau, Integer ordre, Profil profil, String description) {
         this.id = id;
         this.title = title;
         this.niveau = niveau;
         this.ordre = ordre;
-        this.typeUser = typeUser;
+        this.profil = profil;
         this.description = description;
     }
 
@@ -87,13 +87,8 @@ public class Session {
         this.ordre = ordre;
     }
 
-    public Profil getTypeUser() {
-        return typeUser;
-    }
-
-    public void setTypeUser(Profil typeUser) {
-        this.typeUser = typeUser;
-    }
+    public Profil getProfil() { return profil; }
+    public void setProfil(Profil profil) { this.profil = profil; }
 
     public String getDescription() {
         return description;

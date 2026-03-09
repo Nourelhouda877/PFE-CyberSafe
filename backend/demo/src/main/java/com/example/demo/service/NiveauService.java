@@ -86,7 +86,7 @@ public class NiveauService {
 
         // ✅ 🔥 Get REAL Sessions Pack from DB
         List<Session> sessions = sessionRepository
-                .findByTypeUserAndNiveauOrderByOrdre(
+                .findByProfilAndNiveauOrderByOrdre(
                         user.getProfil(),
                         niveau
                 );

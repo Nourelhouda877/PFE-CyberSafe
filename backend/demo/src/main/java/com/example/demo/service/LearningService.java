@@ -114,7 +114,7 @@ public class LearningService {
             if (((double) correct / totalQuestionsForCompetence) * 100 < 60) {
                 // Fetch sessions for user's profil & niveau covering this competence
                 List<Session> sessions = sessionRepository
-                        .findByTypeUserAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
+                        .findByProfilAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
 
                 for (Session s : sessions) {
                     // assume session.title contains competence name
@@ -126,7 +126,7 @@ public class LearningService {
         }
 
         // 🔹 Optional Courses (not related to weaknesses)
-        List<Session> optionalSessions = sessionRepository.findByTypeUserAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
+        List<Session> optionalSessions = sessionRepository.findByProfilAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
         List<String> optionalTitles = optionalSessions.stream().map(Session::getTitle).collect(Collectors.toList());
 
         // 🔹 Build Response

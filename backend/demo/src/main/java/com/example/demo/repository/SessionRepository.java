@@ -13,7 +13,7 @@ import com.example.demo.enums.Profil;
 public interface SessionRepository extends JpaRepository<Session, Long> {
 
     // Find sessions by user type and level, ordered by 'ordre'
-    List<Session> findByTypeUserAndNiveauOrderByOrdre(Profil typeUser, Niveau niveau);
+    List<Session> findByProfilAndNiveauOrderByOrdre(Profil profil, Niveau niveau);
 
 }
 

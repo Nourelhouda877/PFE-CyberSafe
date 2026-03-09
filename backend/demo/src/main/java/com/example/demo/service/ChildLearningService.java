@@ -251,7 +251,7 @@ public class ChildLearningService {
 
         // ✅ 8. Optional sessions
         List<Session> optionalSessions = sessionRepository
-                .findByTypeUserAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
+                .findByProfilAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
 
         List<String> optionalTitles = optionalSessions.stream()
                 .map(Session::getTitle)
