@@ -1,763 +1,317 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { getLevelRoute, detectLevel } from '../utils/levelRoute';
+import { getUserFromToken } from '../utils/token';
+import { useNavigate } from 'react-router-dom'; 
 
-/* ─── QUESTIONS ──────────────────────────────────────────────────────────────── */
-const QUESTIONS = [
-  {
-    id: 1, emoji: "🔐",
-    q: "C'est quoi un mot de passe ?",
-    opts: [
-      "Un mot qu'on crie très fort à l'entrée d'un château 📢",
-      "Un secret que TOI tu connais pour accéder à ton compte 🤫",
-      "Le prénom de ton chien suivi de ta date de naissance 🐶",
-      "Le mot 'motdepasse' parce que c'est facile 😅",
-    ],
-    correct: 1,
-    funRight: "Exactement ! Un bon secret, ça se garde ! 🎉",
-    funWrong: "Hihihi ! Si tout le monde le sait, c'est plus un secret… 😂",
-  },
-  {
-    id: 2, emoji: "📧",
-    q: "Un email d'inconnu dit : 'Clique ici pour gagner 1 MILLION d'euros !' 💰",
-    opts: [
-      "Je clique VITE avant que ça disparaisse ! 💨",
-      "J'en parle à mes parents et je ne clique PAS 🧑‍👧",
-      "J'envoie à tous mes amis pour partager la chance 🍀",
-      "J'achète des bonbons avec l'argent imaginaire 🍬",
-    ],
-    correct: 1,
-    funRight: "Super héros de l'internet ! Les adultes sont toujours utiles ! 🦸",
-    funWrong: "HA ! Si c'était vrai, tout le monde serait millionnaire ! C'est un piège ! 😜",
-  },
-  {
-    id: 3, emoji: "💪",
-    q: "Un bon mot de passe ressemble à quoi ?",
-    opts: [
-      "123456 — facile à mémoriser ! 🐣",
-      "MonPrénom2010 — ma date de naissance 🎂",
-      "L3@P!n$aut3_H@ut — bizarre mais très fort ! 🐰",
-      "motdepasse — c'est littéralement ça 😐",
-    ],
-    correct: 2,
-    funRight: "Waouh ! Tu es un vrai ninja de la sécurité ! 🥷",
-    funWrong: "Les pirates devinent ça en 2 secondes ! Bip bop bip… piraté ! ⏱️😂",
-  },
-  {
-    id: 4, emoji: "🙈",
-    q: "Ton ami t'envoie son mot de passe par message. Tu fais quoi ?",
-    opts: [
-      "Je le note dans mon carnet avec son nom 📒",
-      "Je lui dis de changer son mot de passe tout de suite ! 🚨",
-      "Je le montre à toute la classe — trop marrant 🤣",
-      "Je l'encadre et le mets sur mon mur de chambre 🖼️",
-    ],
-    correct: 1,
-    funRight: "Super ! Les mots de passe ne se partagent JAMAIS ! 🤝",
-    funWrong: "Oh là là ! Les mots de passe ça se dit à personne ! 🙅",
-  },
-  {
-    id: 5, emoji: "🕸️",
-    q: "C'est quoi internet ?",
-    opts: [
-      "Un filet géant pour attraper des papillons numériques 🦋",
-      "Un réseau mondial d'ordinateurs connectés entre eux 🌐",
-      "Une grosse boîte magique dans le sous-sol d'une maison 📦",
-      "Les pensées des robots qui habitent dans les nuages ☁️",
-    ],
-    correct: 1,
-    funRight: "Excellent ! Tu mérites une médaille d'or en informatique ! 🥇",
-    funWrong: "Les papillons numériques, belle idée… mais non ! 😂",
-  },
-  {
-    id: 6, emoji: "🚫",
-    q: "Un inconnu sur internet te demande ton adresse. Tu réponds ?",
-    opts: [
-      "Oui, il veut peut-être m'envoyer des cadeaux ! 🎁",
-      "Non jamais ! J'en parle à un adulte de confiance 🛡️",
-      "Je donne l'adresse de mon école à la place 🏫",
-      "Je réponds '42 rue des Licornes' — c'est inventé ! 🦄",
-    ],
-    correct: 1,
-    funRight: "PARFAIT ! On ne donne jamais ses infos perso à des inconnus ! 🦸‍♀️",
-    funWrong: "On ne sait jamais qui est derrière l'écran. On ne donne RIEN ! 😮",
-  },
-  {
-    id: 7, emoji: "🦠",
-    q: "Un virus informatique, c'est quoi ?",
-    opts: [
-      "Un ordi qui a la grippe et éternue sur ton écran 🤧",
-      "Un programme méchant qui abîme ton ordinateur 💻",
-      "Un film d'horreur sur des bactéries numériques 🎬",
-      "Ce qui arrive quand tu manges devant ton clavier 🍕",
-    ],
-    correct: 1,
-    funRight: "Exactement ! Un virus = un programme malveillant ! 🎊",
-    funWrong: "L'image est drôle mais non ! C'est un programme malveillant ! 🤣",
-  },
-  {
-    id: 8, emoji: "🌐",
-    q: "Tu vois 'HTTPS' dans la barre du navigateur. Ça veut dire…",
-    opts: [
-      "Hyper Tortue Très Pressée qui Surfe 🐢💨",
-      "La connexion est sécurisée et chiffrée ! ✅",
-      "Le site vend des chaussures de sport 👟",
-      "Ton ordi a faim et veut du chocolat 🍫",
-    ],
-    correct: 1,
-    funRight: "WAOUH ! HTTPS = connexion sécurisée ! 🔒",
-    funWrong: "La tortue pressée 😂 HTTPS = connexion sécurisée, pas de reptile ! 🐢",
-  },
-  {
-    id: 9, emoji: "🔄",
-    q: "Combien de fois peut-on réutiliser le même mot de passe ?",
-    opts: [
-      "Autant que possible, c'est plus simple ! 😌",
-      "Jamais ! Chaque compte = un mot de passe unique 🎯",
-      "2 fois maximum, puis on change 🌈",
-      "Autant qu'il y a de planètes dans le système solaire 🪐",
-    ],
-    correct: 1,
-    funRight: "Super ! 1 compte = 1 mot de passe. Comme 1 serrure = 1 clé ! 🗝️",
-    funWrong: "Si un site est piraté, tous tes comptes tombent ! Domino de la catastrophe ! 🃏",
-  },
-  {
-    id: 10, emoji: "👀",
-    q: "Quelqu'un dit qu'il est 'ton ami' sur internet mais tu ne le connais pas dans la vraie vie.",
-    opts: [
-      "C'est un vrai ami ! Les amis virtuels ça compte ! 🥰",
-      "C'est un inconnu — prudence ! J'en parle à un adulte 🧑‍🏫",
-      "C'est sûrement le Père Noël en avance 🎅",
-      "C'est un fantôme numérique qui cherche des amis 👻",
-    ],
-    correct: 1,
-    funRight: "Excellent réflexe ! Sur internet, les inconnus restent des inconnus ! 🛡️",
-    funWrong: "Le Père Noël numérique 😂 On ne sait jamais qui est derrière l'écran ! ⚠️",
-  },
+const QUIZ_DURATION = 120;
+
+const StarIcon = ({ style }) => (
+  <svg style={style} fill="currentColor" viewBox="0 0 24 24">
+    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+  </svg>
+);
+
+const ChevronRight = ({ style }) => (
+  <svg style={style} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/>
+  </svg>
+);
+
+const questions = [
+  { id:1, question:"C'est quoi un mot de passe fort ? 🔐", options:["abc123","MonNomEtMaDate","P@ssw0rd!Super#2024","motdepasse"], correct:2 },
+  { id:2, question:"Quelqu'un d'inconnu t'envoie un message en ligne. Tu fais quoi ? 🤔", options:["Tu lui donnes ton adresse","Tu ignores et tu en parles à un adulte","Tu réponds avec ton vrai nom","Tu cliques sur tous ses liens"], correct:1 },
+  { id:3, question:"Que signifie le petit cadenas 🔒 dans la barre du navigateur ?", options:["Le site est beau","Il y a un trésor caché","Tu dois payer pour entrer","La connexion est sécurisée"], correct:3 },
+  { id:4, question:"Ton ami te demande ton mot de passe pour t'aider. Tu fais quoi ? 🤫", options:["Tu le lui donnes car c'est ton ami","Tu le partages par message","Tu refuses, même avec les amis !","Tu lui montres l'écran"], correct:2 },
+  { id:5, question:"Un email dit que tu as gagné un super prix ! 🎁 C'est probablement…", options:["Vrai, tu as de la chance !","Un piège pour voler tes infos","Un cadeau de l'école","Un message de tes parents"], correct:1 },
+  { id:6, question:"Quelle info est OK à partager en ligne ? 🌍", options:["Ton adresse de maison","Ton école et ta classe","Ton équipe de sport préférée","Ton numéro de téléphone"], correct:2 },
+  { id:7, question:"Qu'est-ce qu'un virus informatique ? 🦠", options:["Une maladie des souris","Un jeu vidéo dangereux","Une publicité ennuyante","Un programme qui abîme les ordinateurs"], correct:3 },
+  { id:8, question:"Pourquoi faut-il mettre à jour ses applications ? 🔄", options:["Pour avoir de nouvelles couleurs","Pour corriger les failles de sécurité","Parce que c'est obligatoire","Pour supprimer les anciens fichiers"], correct:1 },
+  { id:9, question:"Quelle est la meilleure astuce pour un mot de passe ? 🧠", options:["Utiliser ta date de naissance","Écrire le même partout","Mélanger lettres, chiffres et symboles","Mettre le nom de ton animal"], correct:2 },
+  { id:10, question:"Le meilleur super-héros de la cybersécurité, c'est… 🦸", options:["Celui qui partage tout en ligne","Celui qui clique sur chaque lien","Celui qui utilise le même mot de passe","Toi, quand tu protèges tes infos !"], correct:3 },
 ];
 
-const QT = 90;
-const TOTAL = QUESTIONS.length;
-
-/* ─── LEVEL ──────────────────────────────────────────────────────────────────── */
-// ≥70% → Expert  |  ≥40% → Intermédiaire  |  <40% → Débutant
-function getLevel(pct) {
-  if (pct >= 70) return {
-    icon: "🏆", label: "Niveau Expert",
-    color: "#a78bfa", bg: "rgba(167,139,250,.1)", border: "rgba(167,139,250,.25)",
-    msg: "Extraordinaire ! Tu maîtrises déjà les bases. Direction le niveau Expert ! 🚀",
-    route: "/DashboardProExpert",
-    routeLabel: "Accéder au niveau Expert",
-    routeIcon: "🏆",
+// ── getLevel : FIXED — added dashColor, dashGrad, mascot ──────────────────────
+function getLevel(score) {
+  if (score >= 8) return {
+    tier:"expert",
+    emoji:"🏆", label:"Niveau EXPERT", mascot:"🦁",
+    color:"#f59e0b", bg:"#fef3c7", border:"#fbbf24", stars:3,
+    desc:"Incroyable ! Tu es un vrai expert de la cybersécurité ! Continue comme ça, champion ! 🎉",
+    dashColor:"#059669",
+    dashGrad:"linear-gradient(135deg,#065f46,#059669,#34d399)",
   };
-  if (pct >= 40) return {
-    icon: "⭐", label: "Niveau Intermédiaire",
-    color: "#34d399", bg: "rgba(52,211,153,.1)", border: "rgba(52,211,153,.25)",
-    msg: "Bien joué ! Tu as de bonnes bases. Continue avec le niveau Intermédiaire ! 💪",
-    route: "/DashboardProIntermediare",
-    routeLabel: "Accéder au niveau Intermédiaire",
-    routeIcon: "⭐",
+  if (score >= 5) return {
+    tier:"intermediaire",
+    emoji:"🚀", label:"Niveau INTERMÉDIAIRE", mascot:"🦊",
+    color:"#3b82f6", bg:"#dbeafe", border:"#60a5fa", stars:2,
+    desc:"Bien joué ! Tu connais beaucoup de choses. Encore un peu d'entraînement et tu seras au top ! 💪",
+    dashColor:"#7c3aed",
+    dashGrad:"linear-gradient(135deg,#5b21b6,#7c3aed,#a78bfa)",
   };
   return {
-    icon: "🌱", label: "Niveau Débutant",
-    color: "#f472b6", bg: "rgba(244,114,182,.1)", border: "rgba(244,114,182,.25)",
-    msg: "Tout le monde commence quelque part ! Commence par les bases du niveau Débutant. 😊",
-    route: "/DashboardProDebutant",
-    routeLabel: "Accéder au niveau Débutant",
-    routeIcon: "🌱",
+    tier:"debutant",
+    emoji:"🌱", label:"Niveau DÉBUTANT", mascot:"🐣",
+    color:"#22c55e", bg:"#dcfce7", border:"#4ade80", stars:1,
+    desc:"Bravo d'avoir essayé ! Chaque champion commence au début. On va apprendre ensemble et tu vas progresser ! 🌈",
+    dashColor:"#ff6b9d",
+    dashGrad:"linear-gradient(135deg,#ff3d7f,#ff6b9d,#ffcce0)",
   };
 }
 
-/* ─── CONFETTI ───────────────────────────────────────────────────────────────── */
-const CC = ["#a78bfa","#34d399","#fbbf24","#f472b6","#60a5fa","#fb923c"];
-function Confetti({ on }) {
-  if (!on) return null;
-  return <>
-    {Array.from({ length: 60 }).map((_, i) => (
-      <div key={i} style={{
-        position: "fixed", top: "-12px", pointerEvents: "none", zIndex: 200,
-        left: `${Math.random() * 100}%`,
-        width: `${6 + Math.random() * 8}px`, height: `${6 + Math.random() * 8}px`,
-        background: CC[i % CC.length],
-        borderRadius: Math.random() > .5 ? "50%" : "2px",
-        animation: `confettiFall ${1.4 + Math.random() * 2}s linear ${Math.random() * .9}s forwards`,
-      }} />
-    ))}
-  </>;
+function formatTime(s) {
+  return `${Math.floor(s/60).toString().padStart(2,"0")}:${(s%60).toString().padStart(2,"0")}`;
 }
 
-/* ─── CSS ────────────────────────────────────────────────────────────────────── */
-const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Baloo+2:wght@600;700;800&display=swap');
-
-:root {
-  --bg: #07091a;
-  --surface: rgba(255,255,255,0.045);
-  --surface2: rgba(255,255,255,0.075);
-  --surface3: rgba(255,255,255,0.03);
-  --border: rgba(255,255,255,0.08);
-  --border2: rgba(255,255,255,0.14);
-  --text: #eef0f8;
-  --text2: #8892b8;
-  --text3: #434d6e;
-  --purple: #a78bfa;
-  --pink: #f472b6;
-  --teal: #34d399;
-  --amber: #fbbf24;
-  --red: #f87171;
-  --blue: #60a5fa;
-  --r: 14px;
-  --r-lg: 22px;
-  --r-xl: 28px;
-}
-
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-font-smoothing: antialiased; }
-body { font-family: 'Nunito', sans-serif; background: var(--bg); color: var(--text); }
-button { cursor: pointer; border: none; outline: none; font-family: inherit; }
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,.08); border-radius: 2px; }
-
-.baloo { font-family: 'Baloo 2', cursive; }
-
-/* ── Page ── */
-.page {
-  min-height: 100vh;
-  background: var(--bg);
-  background-image:
-    radial-gradient(ellipse 80% 55% at 10% 5%, rgba(167,139,250,.1) 0%, transparent 55%),
-    radial-gradient(ellipse 60% 45% at 90% 95%, rgba(244,114,182,.08) 0%, transparent 55%),
-    radial-gradient(ellipse 50% 40% at 55% 50%, rgba(52,211,153,.04) 0%, transparent 65%);
-  display: flex; align-items: center; justify-content: center;
-  padding: 28px 20px; position: relative;
-}
-.page.top { align-items: flex-start; padding-top: 36px; padding-bottom: 44px; }
-.page::before {
-  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  background-image: radial-gradient(rgba(255,255,255,.025) 1px, transparent 1px);
-  background-size: 32px 32px;
-}
-
-/* ── Orbs ── */
-.orb {
-  position: fixed; border-radius: 50%; pointer-events: none; z-index: 0;
-  filter: blur(80px); animation: orbF var(--d,9s) ease-in-out infinite;
-  animation-delay: var(--dl,0s); opacity: .75;
-}
-@keyframes orbF { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-28px)} }
-
-/* ── Card ── */
-.card {
-  background: rgba(11,14,32,0.88);
-  backdrop-filter: blur(32px) saturate(1.4);
-  -webkit-backdrop-filter: blur(32px) saturate(1.4);
-  border: 1px solid rgba(167,139,250,.16);
-  border-radius: var(--r-xl);
-  padding: 38px 36px;
-  max-width: 600px; width: 100%;
-  position: relative; z-index: 1;
-  box-shadow:
-    0 0 0 1px rgba(255,255,255,.04) inset,
-    0 28px 80px rgba(0,0,0,.65),
-    0 0 60px rgba(167,139,250,.06);
-}
-
-/* ── Mascot ── */
-.mascot {
-  width: 96px; height: 96px; border-radius: 50%;
-  background: linear-gradient(135deg, rgba(167,139,250,.2) 0%, rgba(244,114,182,.15) 100%);
-  border: 1.5px solid rgba(167,139,250,.3);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 48px;
-  animation: mascotHover 3.5s ease-in-out infinite;
-  box-shadow: 0 0 50px rgba(167,139,250,.2), 0 0 100px rgba(167,139,250,.06);
-  position: relative;
-}
-@keyframes mascotHover { 0%,100%{transform:translateY(0) rotate(-2deg)} 50%{transform:translateY(-12px) rotate(2deg)} }
-.mascot-shadow {
-  width: 64px; height: 10px; border-radius: 50%; margin: 0 auto;
-  background: radial-gradient(ellipse, rgba(167,139,250,.35) 0%, transparent 70%);
-  filter: blur(5px);
-  animation: shadowPulse 3.5s ease-in-out infinite;
-}
-@keyframes shadowPulse { 0%,100%{transform:scaleX(1);opacity:.7} 50%{transform:scaleX(.6);opacity:.3} }
-
-/* ── Logo ── */
-.logo {
-  display: inline-flex; align-items: center; gap: 9px;
-  padding: 6px 14px; border-radius: 99px;
-  background: rgba(167,139,250,.08); border: 1px solid rgba(167,139,250,.18);
-}
-.logo-dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  background: linear-gradient(135deg, #a78bfa, #f472b6);
-  animation: logoDotPulse 2.2s ease-in-out infinite;
-}
-@keyframes logoDotPulse { 0%,100%{box-shadow:0 0 0 0 rgba(167,139,250,.4)} 50%{box-shadow:0 0 0 5px rgba(167,139,250,0)} }
-.logo-text { font-size: 11px; font-weight: 800; color: var(--purple); letter-spacing: .07em; text-transform: uppercase; }
-
-/* ── Info pills ── */
-.pill {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 16px 10px; border-radius: 18px;
-  background: var(--surface); border: 1px solid var(--border);
-  transition: border-color .2s, background .2s;
-}
-.pill:hover { border-color: var(--border2); background: var(--surface2); }
-.pill-icon { font-size: 22px; }
-.pill-val { font-family: 'Baloo 2', cursive; font-size: 20px; font-weight: 800; }
-.pill-label { font-size: 10px; font-weight: 800; color: var(--text3); text-transform: uppercase; letter-spacing: .08em; }
-
-/* ── Bot bubble ── */
-.bot-bubble {
-  display: flex; gap: 13px; align-items: flex-start;
-  padding: 16px 18px; border-radius: 18px;
-  background: rgba(167,139,250,.06); border: 1px solid rgba(167,139,250,.14);
-}
-.bot-avatar {
-  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
-  background: rgba(167,139,250,.12); border: 1px solid rgba(167,139,250,.22);
-  display: flex; align-items: center; justify-content: center; font-size: 19px;
-}
-
-/* ── Start button ── */
-.btn-start {
-  width: 100%; padding: 17px;
-  background: linear-gradient(135deg, #a78bfa 0%, #f472b6 100%);
-  color: white; font-family: 'Baloo 2', cursive;
-  font-size: 18px; font-weight: 800; border-radius: 16px;
-  letter-spacing: .02em;
-  box-shadow: 0 6px 28px rgba(167,139,250,.4);
-  transition: all .2s;
-}
-.btn-start:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(167,139,250,.55); }
-.btn-start:active { transform: translateY(0); box-shadow: 0 3px 14px rgba(167,139,250,.3); }
-
-/* ── Buttons ── */
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  padding: 12px 22px; border-radius: 12px;
-  font-family: 'Baloo 2', cursive; font-size: 15px; font-weight: 700;
-  transition: all .17s;
-}
-.btn-primary {
-  background: linear-gradient(135deg, #a78bfa, #f472b6);
-  color: white; box-shadow: 0 3px 20px rgba(167,139,250,.35);
-}
-.btn-primary:hover { transform: translateY(-2px); box-shadow: 0 7px 30px rgba(167,139,250,.5); }
-.btn-primary:active { transform: translateY(0); }
-.btn-ghost { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
-.btn-ghost:hover { background: var(--surface); color: var(--text); border-color: var(--border2); }
-
-/* ── Topbar area ── */
-.quiz-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 18px;
-}
-.header-info { display: flex; align-items: center; gap: 11px; }
-.header-avatar {
-  width: 40px; height: 40px; border-radius: 50%;
-  background: rgba(167,139,250,.12); border: 1px solid rgba(167,139,250,.22);
-  display: flex; align-items: center; justify-content: center; font-size: 20px;
-}
-
-/* ── Progress ── */
-.prog-track {
-  height: 8px; background: rgba(255,255,255,.06); border-radius: 99px; overflow: hidden;
-}
-.prog-fill {
-  height: 100%; border-radius: 99px;
-  background: linear-gradient(90deg, #a78bfa, #f472b6);
-  transition: width .6s cubic-bezier(.4,0,.2,1);
-  position: relative;
-}
-.prog-fill::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent);
-  background-size: 200% 100%;
-  animation: shimmer 2s linear infinite;
-}
-@keyframes shimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
-
-/* ── Step dots ── */
-.step-dots { display: flex; gap: 4px; justify-content: center; margin-top: 9px; }
-.step-dot { height: 6px; border-radius: 99px; transition: all .35s cubic-bezier(.34,1.56,.64,1); }
-
-/* ── Question card ── */
-.q-card {
-  padding: 20px 22px; border-radius: 18px;
-  background: rgba(167,139,250,.05); border: 1px solid rgba(167,139,250,.12);
-  display: flex; align-items: flex-start; gap: 14px; margin-bottom: 14px;
-  position: relative; overflow: hidden;
-}
-.q-card::after {
-  content: ''; position: absolute; top: -50px; right: -50px;
-  width: 130px; height: 130px; border-radius: 50%;
-  background: radial-gradient(circle, rgba(244,114,182,.07) 0%, transparent 70%);
-  pointer-events: none;
-}
-.q-icon {
-  width: 52px; height: 52px; flex-shrink: 0; border-radius: 15px;
-  background: var(--surface2); border: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: center; font-size: 26px;
-  animation: iconWiggle 4s ease-in-out infinite;
-}
-@keyframes iconWiggle { 0%,100%{transform:rotate(-3deg)} 50%{transform:rotate(3deg)} }
-
-/* ── Answer options ── */
-.ans {
-  width: 100%; padding: 13px 16px;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--r); color: var(--text2);
-  font-family: 'Nunito', sans-serif; font-size: 14px; font-weight: 600;
-  text-align: left; display: flex; align-items: center; gap: 12px;
-  transition: all .17s; line-height: 1.45;
-}
-.ans:hover:not(:disabled) {
-  background: rgba(167,139,250,.08); border-color: rgba(167,139,250,.3);
-  color: var(--text); transform: translateX(5px);
-}
-.ans:disabled { cursor: not-allowed; }
-.ans.correct {
-  background: rgba(52,211,153,.1) !important;
-  border-color: rgba(52,211,153,.4) !important;
-  color: #34d399 !important;
-  animation: ansCorrect .4s cubic-bezier(.34,1.56,.64,1);
-}
-.ans.wrong {
-  background: rgba(248,113,113,.09) !important;
-  border-color: rgba(248,113,113,.35) !important;
-  color: #f87171 !important;
-  animation: ansWrong .4s ease;
-}
-@keyframes ansCorrect { 0%{transform:scale(.97)} 60%{transform:scale(1.025)} 100%{transform:scale(1)} }
-@keyframes ansWrong { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
-
-.ans-letter {
-  width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  font-family: 'Baloo 2', cursive; font-size: 13px; font-weight: 800;
-  background: rgba(255,255,255,.07); color: var(--text3);
-  border: 1px solid rgba(255,255,255,.07); transition: all .2s;
-}
-.ans.correct .ans-letter { background: rgba(52,211,153,.2); color: #34d399; border-color: rgba(52,211,153,.35); }
-.ans.wrong .ans-letter { background: rgba(248,113,113,.15); color: #f87171; border-color: rgba(248,113,113,.3); }
-
-/* ── Feedback ── */
-.feedback {
-  border-radius: 14px; padding: 13px 16px;
-  display: flex; align-items: flex-start; gap: 10px;
-  animation: feedIn .4s cubic-bezier(.34,1.56,.64,1);
-  font-size: 13px; font-weight: 700; line-height: 1.55;
-}
-@keyframes feedIn { 0%{transform:scale(.9) translateY(8px);opacity:0} 100%{transform:scale(1) translateY(0);opacity:1} }
-.feedback.good { background: rgba(52,211,153,.09); border: 1px solid rgba(52,211,153,.22); color: #6ee7b7; }
-.feedback.bad { background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.2); color: #fde68a; }
-.feedback .fb-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
-
-/* ── Danger banner ── */
-.danger {
-  border-radius: 13px; padding: 10px 16px; margin-top: 10px;
-  background: rgba(248,113,113,.08); border: 1px solid rgba(248,113,113,.22);
-  color: #f87171; font-size: 13px; font-weight: 800; text-align: center;
-  animation: feedIn .3s ease;
-}
-
-/* ── Timer ── */
-.timer-pulse { animation: tPulse .7s ease-in-out infinite; }
-@keyframes tPulse { 0%,100%{opacity:1} 50%{opacity:.4} }
-.timer-shake { animation: tShake .5s ease infinite; }
-@keyframes tShake { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-4deg)} 75%{transform:rotate(4deg)} }
-
-/* ── Section label ── */
-.section-label {
-  font-size: 10px; font-weight: 800; color: var(--text3);
-  text-transform: uppercase; letter-spacing: .09em; margin-bottom: 10px;
-}
-
-/* ── Separator ── */
-.sep { height: 1px; background: var(--border); margin: 18px 0; }
-
-/* ── KPI ── */
-.kpi { padding: 16px 12px; border-radius: 16px; background: var(--surface2); border: 1px solid var(--border); text-align: center; }
-.kpi-val { font-family: 'Baloo 2', cursive; font-size: 24px; font-weight: 800; margin-bottom: 4px; }
-.kpi-label { font-size: 10px; font-weight: 800; color: var(--text3); text-transform: uppercase; letter-spacing: .07em; }
-
-/* ── Level badge ── */
-.level-badge {
-  display: inline-flex; align-items: center; gap: 9px;
-  padding: 10px 24px; border-radius: 99px; border: 1.5px solid;
-  font-family: 'Baloo 2', cursive; font-size: 17px; font-weight: 800;
-}
-.level-icon { font-size: 22px; }
-
-/* ── Recap ── */
-.recap-row {
-  display: flex; align-items: flex-start; gap: 10px;
-  padding: 10px 14px; border-radius: 12px;
-  font-size: 12px; font-weight: 700;
-}
-.recap-ok { background: rgba(52,211,153,.06); border: 1px solid rgba(52,211,153,.16); color: #6ee7b7; }
-.recap-ko { background: rgba(248,113,113,.06); border: 1px solid rgba(248,113,113,.15); color: #fca5a5; }
-.recap-na { background: rgba(251,191,36,.06); border: 1px solid rgba(251,191,36,.15); color: #fde68a; }
-
-/* ── Confetti ── */
-@keyframes confettiFall { 0%{transform:translateY(0) rotate(0);opacity:1} 100%{transform:translateY(110vh) rotate(720deg);opacity:0} }
-
-/* ── Page animations ── */
-@keyframes fadeUp { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
-@keyframes scaleIn { from{opacity:0;transform:scale(.94)} to{opacity:1;transform:scale(1)} }
-
-.fu { animation: fadeUp .4s cubic-bezier(.4,0,.2,1) both; }
-.si { animation: scaleIn .45s cubic-bezier(.34,1.56,.64,1) both; }
-.d1{animation-delay:.05s} .d2{animation-delay:.1s} .d3{animation-delay:.15s}
-.d4{animation-delay:.2s} .d5{animation-delay:.25s} .d6{animation-delay:.3s}
-
-/* ── Responsive ── */
-@media(max-width:540px) {
-  .card { padding: 26px 18px; border-radius: 22px; }
-  .kpi-val { font-size: 20px; }
-  .score-big { font-size: 60px !important; }
-}
+const G = `
+@import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;600;700;800;900&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+button{cursor:pointer;border:none;outline:none;font-family:'Nunito',sans-serif;}
+.fred{font-family:'Fredoka One',cursive;}
+.nunito{font-family:'Nunito',sans-serif;}
+.rainbow-text{background:linear-gradient(90deg,#f43f5e,#f97316,#eab308,#22c55e,#3b82f6,#8b5cf6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.glass-kids{background:rgba(255,255,255,0.7);backdrop-filter:blur(16px);border:2.5px solid rgba(255,255,255,0.9);}
+.dots-bg{background-image:radial-gradient(circle,rgba(255,255,255,0.6) 1px,transparent 1px);background-size:28px 28px;}
+@keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-14px) rotate(2deg)}}
+@keyframes bounce{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pop{0%{transform:scale(0.4);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
+@keyframes starPop{0%{transform:scale(0) rotate(-30deg);opacity:0}70%{transform:scale(1.25) rotate(5deg)}100%{transform:scale(1) rotate(0deg);opacity:1}}
+.fl{animation:float 4s ease-in-out infinite;}
+.fl2{animation:float 5s ease-in-out infinite;animation-delay:.8s;}
+.fl3{animation:float 3.5s ease-in-out infinite;animation-delay:1.5s;}
+.fu{animation:fadeUp .5s ease forwards;}
+.pp{animation:pop .6s cubic-bezier(.175,.885,.32,1.275) forwards;}
+.bounce{animation:bounce 1.5s ease-in-out infinite;}
+.star1{animation:starPop .5s cubic-bezier(.175,.885,.32,1.275) forwards;animation-delay:0.1s;opacity:0;}
+.star2{animation:starPop .5s cubic-bezier(.175,.885,.32,1.275) forwards;animation-delay:0.25s;opacity:0;}
+.star3{animation:starPop .5s cubic-bezier(.175,.885,.32,1.275) forwards;animation-delay:0.4s;opacity:0;}
+.opt-kids{background:rgba(255,255,255,0.85);border:2.5px solid rgba(255,255,255,0.9);border-radius:18px;padding:12px 15px;color:#374151;font-family:'Nunito',sans-serif;font-size:14px;font-weight:700;text-align:left;width:100%;display:flex;align-items:center;gap:11px;transition:all .2s;box-shadow:0 3px 12px rgba(0,0,0,0.06);}
+.opt-kids:hover:not(:disabled){transform:translateX(6px) scale(1.01);box-shadow:0 6px 20px rgba(0,0,0,0.1);}
+.oc-kids{background:rgba(34,197,94,0.2)!important;border-color:#22c55e!important;color:#15803d!important;box-shadow:0 0 0 3px rgba(34,197,94,0.3)!important;}
+.ow-kids{background:rgba(239,68,68,0.12)!important;border-color:#ef4444!important;color:#b91c1c!important;box-shadow:0 0 0 3px rgba(239,68,68,0.2)!important;}
+.cbtn-kids{background:linear-gradient(135deg,#f43f5e,#f97316);color:white;font-family:'Nunito',sans-serif;font-weight:900;border-radius:50px;transition:all .25s;box-shadow:0 6px 20px rgba(244,63,94,0.4);}
+.cbtn-kids:hover{transform:scale(1.05) translateY(-2px);box-shadow:0 10px 28px rgba(244,63,94,0.5);}
+.badge-letter{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;flex-shrink:0;font-family:'Fredoka One',cursive;}
 `;
 
-/* ─── TIMER RING ─────────────────────────────────────────────────────────────── */
-function TimerRing({ t }) {
-  const R = 24, C = 2 * Math.PI * R;
-  const danger = t <= 15, warn = t <= 30 && !danger;
-  const color = danger ? "#f87171" : warn ? "#fbbf24" : "#a78bfa";
-  return (
-    <div className={danger ? "timer-shake" : ""} style={{ position: "relative", width: 68, height: 68, flexShrink: 0 }}>
-      <svg width="68" height="68" style={{ transform: "rotate(-90deg)" }}>
-        <circle cx="34" cy="34" r={R} fill="none" stroke="rgba(255,255,255,.05)" strokeWidth="5" />
-        <circle cx="34" cy="34" r={R} fill="none" stroke={color} strokeWidth="5"
-          strokeDasharray={C} strokeDashoffset={C * (1 - t / QT)}
-          strokeLinecap="round"
-          style={{ transition: "stroke-dashoffset 1s linear, stroke .3s" }}
-        />
-      </svg>
-      <div className={danger ? "timer-pulse" : ""} style={{
-        position: "absolute", inset: 0,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        fontFamily: "'Baloo 2', cursive", fontSize: danger ? 12 : 16, fontWeight: 800, color,
-      }}>
-        {danger ? "😱" : `${t}s`}
-      </div>
+const pageBg = {
+  minHeight:"100vh",
+  background:"linear-gradient(135deg,#fdf4ff 0%,#fef3c7 40%,#ecfdf5 100%)",
+  display:"flex",alignItems:"center",justifyContent:"center",
+  padding:20,position:"relative",overflow:"hidden",
+  fontFamily:"'Nunito',sans-serif",
+};
+
+const FloatingEmojis = () => (
+  <>
+    <div className="fl"  style={{position:"fixed",top:"6%",left:"3%",fontSize:34,pointerEvents:"none",opacity:.45}}>🌟</div>
+    <div className="fl2" style={{position:"fixed",top:"11%",right:"4%",fontSize:28,pointerEvents:"none",opacity:.4}}>🛡️</div>
+    <div className="fl3" style={{position:"fixed",bottom:"14%",left:"4%",fontSize:32,pointerEvents:"none",opacity:.4}}>🔐</div>
+    <div className="fl"  style={{position:"fixed",bottom:"8%",right:"3%",fontSize:26,pointerEvents:"none",opacity:.35,animationDelay:"2s"}}>💡</div>
+    <div className="fl2" style={{position:"fixed",top:"48%",left:"1%",fontSize:24,pointerEvents:"none",opacity:.3}}>🚀</div>
+    <div className="fl3" style={{position:"fixed",top:"56%",right:"1%",fontSize:24,pointerEvents:"none",opacity:.3}}>🌈</div>
+  </>
+);
+
+const LogoBadge = ({ small }) => (
+  <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:small?8:12,marginBottom:small?0:24}}>
+    <div style={{width:small?32:44,height:small?32:44,background:"linear-gradient(135deg,#f43f5e,#f97316)",borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 14px rgba(244,63,94,0.35)"}}>
+      <StarIcon style={{width:small?16:22,height:small?16:22,color:"white"}}/>
     </div>
-  );
-}
+    <span className="fred rainbow-text" style={{fontSize:small?13:19}}>CyberKids Academy</span>
+  </div>
+);
 
-/* ─── MAIN ───────────────────────────────────────────────────────────────────── */
-export default function EnfantQuiz({ onNavigate }) {
+const optionColors = [
+  {bg:"#fef3c7",border:"#fbbf24",circleBg:"#f59e0b"},
+  {bg:"#fce7f3",border:"#f472b6",circleBg:"#ec4899"},
+  {bg:"#ede9fe",border:"#a78bfa",circleBg:"#8b5cf6"},
+  {bg:"#d1fae5",border:"#34d399",circleBg:"#10b981"},
+];
+
+const Stars = ({ count }) => (
+  <div style={{display:"flex",justifyContent:"center",gap:8,margin:"10px 0"}}>
+    {[1,2,3].map(i => (
+      <span key={i} className={`star${i}`} style={{
+        fontSize:34,
+        opacity: i <= count ? 1 : 0.15,
+        filter: i <= count ? "drop-shadow(0 2px 8px rgba(245,158,11,0.6))" : "none",
+        display:"inline-block",
+      }}>⭐</span>
+    ))}
+  </div>
+);
+
+export default function QuizKids() {
   const [phase, setPhase] = useState("start");
-  const [qi, setQi] = useState(0);
-  const [sel, setSel] = useState(null);
+  const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState({});
-  const [t, setT] = useState(QT);
-  const [showFb, setShowFb] = useState(false);
-  const [confetti, setConfetti] = useState(false);
-  const timerRef = useRef();
+  const [selected, setSelected] = useState(null);
+  const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION);
+  const [correctFlash, setCorrectFlash] = useState(false);
+  const intervalRef = useRef(null);
+  const navigate = useNavigate();
 
-  const nav = (p) => { if (onNavigate) onNavigate(p); };
-
-  const end = useCallback(() => {
-    clearInterval(timerRef.current);
-    setPhase("result");
-    setConfetti(true);
-    setTimeout(() => setConfetti(false), 3500);
-  }, []);
-
-  const next = useCallback(() => {
-    setShowFb(false);
-    if (qi < TOTAL - 1) { setQi(q => q + 1); setSel(null); setT(QT); }
-    else end();
-  }, [qi, end]);
+  const endQuiz = useCallback(() => { clearInterval(intervalRef.current); setPhase("result"); }, []);
+  const nextQuestion = useCallback(() => {
+    if (current < questions.length - 1) { setCurrent(c => c+1); setSelected(null); }
+    else endQuiz();
+  }, [current, endQuiz]);
 
   useEffect(() => {
     if (phase !== "quiz") return;
-    timerRef.current = setInterval(() => setT(t => {
-      if (t <= 1) { clearInterval(timerRef.current); next(); return QT; }
-      return t - 1;
-    }), 1000);
-    return () => clearInterval(timerRef.current);
-  }, [phase, next, qi]);
+    intervalRef.current = setInterval(() => {
+      setTimeLeft(t => {
+        if (t <= 1) { clearInterval(intervalRef.current); endQuiz(); return 0; }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(intervalRef.current);
+  }, [phase, endQuiz]);
 
-  const pick = (i) => {
-    if (sel !== null) return;
-    setSel(i); setAnswers(p => ({ ...p, [qi]: i }));
-    setShowFb(true);
-    setTimeout(next, 2300);
+  const handleAnswer = (idx) => {
+    if (selected !== null) return;
+    setSelected(idx);
+    setAnswers(p => ({...p,[current]:idx}));
+    if (idx === questions[current].correct) setCorrectFlash(true);
+    setTimeout(() => { setCorrectFlash(false); nextQuestion(); }, 900);
   };
 
-  const resetQuiz = () => { setPhase("start"); setQi(0); setSel(null); setAnswers({}); setT(QT); setShowFb(false); };
+  const score = questions.reduce((a,q,i) => a + (answers[i] === q.correct ? 1 : 0), 0);
+  const pct = Math.round((score/questions.length)*100);
+  const timeUsed = QUIZ_DURATION - timeLeft;
+  const danger = timeLeft <= 15;
+  const warning = timeLeft <= 30 && timeLeft > 15;
+  const level = getLevel(score);
+  const timerColor = danger ? "#ef4444" : warning ? "#f97316" : "#22c55e";
+  const radius = 28, circ = 2 * Math.PI * radius;
+  const dashOffset = circ * (1 - timeLeft / QUIZ_DURATION);
 
-  const score = QUESTIONS.reduce((a, q, i) => a + (answers[i] === q.correct ? 1 : 0), 0);
-  const pct = Math.round(score / TOTAL * 100);
-  const level = getLevel(pct);
-  const q = phase === "quiz" ? QUESTIONS[qi] : null;
-
-  /* ════════════════════════════════════════════════════════════════════ */
-  /*  START                                                               */
-  /* ════════════════════════════════════════════════════════════════════ */
+  // ── START ────────────────────────────────────────────────────────────────
   if (phase === "start") return (
     <>
-      <style>{CSS}</style>
-      <div className="orb" style={{ width: 360, height: 360, top: "0%", left: "-12%", background: "rgba(167,139,250,.08)", "--d": "10s" }} />
-      <div className="orb" style={{ width: 280, height: 280, bottom: "0%", right: "-8%", background: "rgba(244,114,182,.07)", "--d": "13s", "--dl": "2s" }} />
+      <style>{G}</style>
+      <div style={pageBg} className="dots-bg">
+        <FloatingEmojis/>
+        <div className="glass-kids fu" style={{borderRadius:32,padding:"40px 36px",maxWidth:480,width:"100%",textAlign:"center",boxShadow:"0 20px 60px rgba(0,0,0,0.08)"}}>
+          <LogoBadge/>
+          <div className="bounce" style={{fontSize:60,marginBottom:12}}>🦸</div>
+          <h1 className="fred" style={{color:"#1e293b",fontSize:27,marginBottom:7}}>
+            Quiz <span style={{color:"#f43f5e"}}>Cybersécurité</span> 🔐
+          </h1>
+          <p className="nunito" style={{color:"#64748b",fontSize:14,fontWeight:700,marginBottom:6}}>
+            Tu veux devenir un super-héros du numérique ? C'est parti ! 🚀
+          </p>
 
-      <div className="page">
-        <div className="card si">
-
-          {/* Logo */}
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 28 }}>
-            <div className="logo">
-              <div className="logo-dot" />
-              <span className="logo-text">SafeCyber Kids</span>
-            </div>
-          </div>
-
-          {/* Mascot */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, marginBottom: 28 }}>
-            <div className="mascot">🤖</div>
-            <div className="mascot-shadow" />
-          </div>
-
-          {/* Hero text */}
-          <div style={{ textAlign: "center", marginBottom: 28 }}>
-            <h1 className="baloo fu d1" style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.2, marginBottom: 8 }}>
-              Quiz Cybersécurité
-              <br />
-              <span style={{ background: "linear-gradient(135deg,#a78bfa,#f472b6)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text" }}>
-                pour les enfants ! 🛡️
-              </span>
-            </h1>
-            <p className="fu d2" style={{ fontSize: 14, color: "var(--text2)", fontWeight: 700 }}>
-              Apprends à te protéger sur internet en t'amusant !
-            </p>
-          </div>
-
-          {/* Stats pills */}
-          <div className="fu d3" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 22 }}>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,margin:"18px 0",padding:"12px",background:"rgba(255,255,255,0.55)",borderRadius:18,border:"2px solid rgba(255,255,255,0.9)"}}>
             {[
-              { icon: "📋", val: TOTAL, label: "Questions", color: "var(--purple)" },
-              { icon: "⏱️", val: "90s", label: "Par question", color: "var(--pink)" },
-              { icon: "🏆", val: "Badge", label: "À gagner", color: "var(--amber)" },
-            ].map(({ icon, val, label, color }) => (
-              <div key={label} className="pill">
-                <div className="pill-icon">{icon}</div>
-                <div className="pill-val" style={{ color }}>{val}</div>
-                <div className="pill-label">{label}</div>
+              {label:"Débutant",emoji:"🐣",color:"#ff6b9d",bg:"#fff0f7",border:"#ffb3d1",range:"0–4 / 10",stars:"⭐"},
+              {label:"Intermédiaire",emoji:"🦊",color:"#7c3aed",bg:"#f5f0ff",border:"#c4b5fd",range:"5–7 / 10",stars:"⭐⭐"},
+              {label:"Expert",emoji:"🦁",color:"#059669",bg:"#ecfdf5",border:"#6ee7b7",range:"8–10 / 10",stars:"⭐⭐⭐"},
+            ].map(l => (
+              <div key={l.label} style={{background:l.bg,border:`2px solid ${l.border}`,borderRadius:14,padding:"10px 5px",textAlign:"center"}}>
+                <div style={{fontSize:20}}>{l.emoji}</div>
+                <div className="fred" style={{color:l.color,fontSize:11,marginTop:2}}>{l.label}</div>
+                <div style={{fontSize:9,marginTop:1}}>{l.stars}</div>
+                <div className="nunito" style={{color:"#94a3b8",fontSize:9,fontWeight:700,marginTop:1}}>{l.range}</div>
               </div>
             ))}
           </div>
 
-          {/* Bot bubble */}
-          <div className="bot-bubble fu d4" style={{ marginBottom: 24 }}>
-            <div className="bot-avatar">🤖</div>
-            <p style={{ fontSize: 13, fontWeight: 700, color: "var(--text2)", lineHeight: 1.6 }}>
-              <span style={{ color: "var(--purple)", fontWeight: 900 }}>Cyber-Bot</span> ici !{" "}
-              Je vais te poser des questions sur la sécurité sur internet.{" "}
-              <span style={{ color: "var(--text)" }}>Aucun stress, on rigole ET on apprend !</span> 😄
-            </p>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10,marginBottom:26}}>
+            {[["📋","10 questions","#fef3c7","#fbbf24"],["⏱","2 minutes","#fce7f3","#f472b6"]].map(([icon,label,bg,border]) => (
+              <div key={label} style={{background:bg,border:`2px solid ${border}`,borderRadius:16,padding:"11px 8px",textAlign:"center"}}>
+                <div style={{fontSize:22,marginBottom:3}}>{icon}</div>
+                <div className="nunito" style={{color:"#374151",fontSize:12,fontWeight:800}}>{label}</div>
+              </div>
+            ))}
           </div>
 
-          {/* CTA */}
-          <button className="btn-start fu d5" onClick={() => setPhase("quiz")}>
-            🚀 C'est parti !
+          <button className="cbtn-kids" onClick={() => setPhase("quiz")} style={{padding:"15px 0",fontSize:16,width:"100%"}}>
+            🎮 Commencer l'aventure !
           </button>
-
-          <p className="fu d6" style={{ textAlign: "center", fontSize: 11, color: "var(--text3)", fontWeight: 800, marginTop: 14, letterSpacing: ".03em" }}>
-            Chrono de 90 s par question — bonne chance !
+          <p className="nunito" style={{color:"#94a3b8",fontSize:11,marginTop:10,fontWeight:600}}>
+            ⏰ Le chronomètre démarre quand tu cliques !
           </p>
         </div>
       </div>
     </>
   );
 
-  /* ════════════════════════════════════════════════════════════════════ */
-  /*  QUIZ                                                                */
-  /* ════════════════════════════════════════════════════════════════════ */
+  // ── QUIZ ─────────────────────────────────────────────────────────────────
   if (phase === "quiz") {
-    const isCorrect = sel === q.correct;
-    const prog = (qi / TOTAL) * 100;
-
+    const q = questions[current];
+    const prog = (current / questions.length) * 100;
     return (
       <>
-        <style>{CSS}</style>
-        <div className="orb" style={{ width: 300, height: 300, top: "3%", left: "-8%", background: "rgba(167,139,250,.07)", "--d": "11s" }} />
-        <div className="orb" style={{ width: 240, height: 240, bottom: "5%", right: "-6%", background: "rgba(244,114,182,.06)", "--d": "14s", "--dl": "1.5s" }} />
-
-        <div className="page">
-          <div className="card" style={{ maxWidth: 620 }}>
-
-            {/* Header */}
-            <div className="quiz-header">
-              <div className="header-info">
-                <div className="header-avatar">🤖</div>
-                <div>
-                  <div style={{ fontSize: 10, fontWeight: 800, color: "var(--purple)", textTransform: "uppercase", letterSpacing: ".08em" }}>SafeCyber Kids</div>
-                  <div className="baloo" style={{ fontSize: 14, color: "var(--text2)", fontWeight: 700 }}>
-                    Question <span style={{ color: "var(--text)", fontWeight: 800 }}>{qi + 1}</span> / {TOTAL}
-                  </div>
+        <style>{G}</style>
+        <div style={{
+          ...pageBg,
+          background: correctFlash
+            ? "linear-gradient(135deg,#d1fae5,#ecfdf5,#fef9c3)"
+            : "linear-gradient(135deg,#fdf4ff 0%,#fef3c7 40%,#ecfdf5 100%)",
+          transition:"background 0.3s"
+        }} className="dots-bg">
+          <FloatingEmojis/>
+          <div className="glass-kids fu" style={{borderRadius:28,padding:"24px 28px",maxWidth:580,width:"100%",boxShadow:"0 20px 60px rgba(0,0,0,0.08)"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+              <LogoBadge small/>
+              <div style={{position:"relative",width:68,height:68}}>
+                <svg width="68" height="68" style={{transform:"rotate(-90deg)"}}>
+                  <circle cx="34" cy="34" r={radius} fill="none" stroke="#f1f5f9" strokeWidth="6"/>
+                  <circle cx="34" cy="34" r={radius} fill="none" stroke={timerColor} strokeWidth="6"
+                    strokeDasharray={circ} strokeDashoffset={dashOffset} strokeLinecap="round"
+                    style={{transition:"stroke-dashoffset 1s linear,stroke 0.3s"}}
+                  />
+                </svg>
+                <div className="fred" style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,color:timerColor}}>
+                  {formatTime(timeLeft)}
                 </div>
               </div>
-              <TimerRing t={t} />
             </div>
 
-            {/* Progress */}
-            <div style={{ marginBottom: 20 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: 11, fontWeight: 700, color: "var(--text3)" }}>
-                <span>{qi} répondue{qi > 1 ? "s" : ""}</span>
-                <span>{TOTAL - qi} restante{TOTAL - qi > 1 ? "s" : ""}</span>
+            <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
+              <div style={{flex:1,background:"#f1f5f9",borderRadius:8,height:9,overflow:"hidden"}}>
+                <div style={{height:9,borderRadius:8,background:"linear-gradient(90deg,#f43f5e,#f97316,#eab308)",width:`${prog}%`,transition:"width 0.4s ease"}}/>
               </div>
-              <div className="prog-track">
-                <div className="prog-fill" style={{ width: `${prog}%` }} />
-              </div>
-              <div className="step-dots">
-                {QUESTIONS.map((_, i) => (
-                  <div key={i} className="step-dot" style={{
-                    width: i === qi ? 20 : 7,
-                    background: i < qi ? "var(--purple)" : i === qi ? "var(--pink)" : "rgba(255,255,255,.07)",
-                  }} />
-                ))}
-              </div>
+              <span className="fred" style={{fontSize:12,color:"#64748b",whiteSpace:"nowrap"}}>{current+1}/{questions.length} ⭐</span>
             </div>
 
-            {/* Question */}
-            <div className="q-card">
-              <div className="q-icon">{q.emoji}</div>
-              <h2 className="baloo" style={{ fontSize: 18, fontWeight: 700, color: "var(--text)", lineHeight: 1.45, flex: 1, paddingTop: 3 }}>
-                {q.q}
-              </h2>
+            <div style={{background:"linear-gradient(135deg,#fff7ed,#fdf4ff)",border:"2px solid rgba(244,63,94,0.15)",borderRadius:18,padding:"13px 16px",marginBottom:14}}>
+              <h2 className="nunito" style={{color:"#1e293b",fontSize:15,fontWeight:900,lineHeight:1.6}}>{q.question}</h2>
             </div>
 
-            {/* Options */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
-              {q.opts.map((opt, i) => {
-                let cls = "ans";
-                if (sel !== null) {
-                  if (i === q.correct) cls += " correct";
-                  else if (i === sel) cls += " wrong";
+            <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              {q.options.map((opt,idx) => {
+                const col = optionColors[idx];
+                let cls = "opt-kids";
+                let extraStyle = selected === null ? {background:`${col.bg}dd`,borderColor:col.border} : {};
+                if (selected !== null) {
+                  if (idx === q.correct) cls += " oc-kids";
+                  else if (idx === selected) cls += " ow-kids";
                 }
                 return (
-                  <button key={i} className={cls} onClick={() => pick(i)} disabled={sel !== null}>
-                    <span className="ans-letter">{["A", "B", "C", "D"][i]}</span>
-                    <span style={{ flex: 1 }}>{opt}</span>
+                  <button key={idx} className={cls} style={extraStyle} onClick={() => handleAnswer(idx)} disabled={selected !== null}>
+                    <span className="badge-letter" style={{
+                      background: selected !== null ? (idx===q.correct?"#22c55e":idx===selected?"#ef4444":col.circleBg) : col.circleBg,
+                      color:"white"
+                    }}>{["A","B","C","D"][idx]}</span>
+                    <span style={{flex:1}}>{opt}</span>
+                    {selected !== null && idx === q.correct && <span style={{fontSize:17}}>✅</span>}
+                    {selected !== null && idx === selected && idx !== q.correct && <span style={{fontSize:17}}>❌</span>}
                   </button>
                 );
               })}
             </div>
 
-            {/* Feedback */}
-            {showFb && (
-              <div className={`feedback ${isCorrect ? "good" : "bad"}`}>
-                <span className="fb-icon">{isCorrect ? "🎉" : "😅"}</span>
-                <span>{isCorrect ? q.funRight : q.funWrong}</span>
+            {danger && (
+              <div className="fu" style={{marginTop:11,background:"rgba(239,68,68,0.1)",border:"2px solid rgba(239,68,68,0.3)",borderRadius:12,padding:"8px 14px",color:"#ef4444",fontSize:12,fontWeight:800,textAlign:"center"}}>
+                ⏰ Dépêche-toi, le temps est presque écoulé !
               </div>
             )}
-
-            {/* Danger */}
-            {t <= 15 && !sel && (
-              <div className="danger">
-                😱 VITE VITE ! Plus que {t} seconde{t > 1 ? "s" : ""} !!!
+            {correctFlash && (
+              <div className="pp" style={{marginTop:11,background:"rgba(34,197,94,0.15)",border:"2px solid rgba(34,197,94,0.4)",borderRadius:12,padding:"8px 14px",color:"#15803d",fontSize:14,fontWeight:900,textAlign:"center",fontFamily:"'Fredoka One',cursive"}}>
+                🎉 Bravo ! Super bonne réponse !
               </div>
             )}
           </div>
@@ -766,133 +320,110 @@ export default function EnfantQuiz({ onNavigate }) {
     );
   }
 
-  /* ════════════════════════════════════════════════════════════════════ */
-  /*  RESULT                                                              */
-  /* ════════════════════════════════════════════════════════════════════ */
+  // ── RESULT ────────────────────────────────────────────────────────────────
   return (
     <>
-      <style>{CSS}</style>
-      <Confetti on={confetti} />
-      <div className="orb" style={{ width: 380, height: 380, top: "-5%", left: "-12%", background: "rgba(167,139,250,.09)", "--d": "11s" }} />
-      <div className="orb" style={{ width: 300, height: 300, bottom: "-5%", right: "-8%", background: "rgba(244,114,182,.07)", "--d": "13s", "--dl": "1s" }} />
+      <style>{G}</style>
+      <div style={{...pageBg,alignItems:"flex-start",paddingTop:32,paddingBottom:32}} className="dots-bg">
+        <FloatingEmojis/>
+        <div className="glass-kids fu" style={{borderRadius:28,padding:"30px 34px",maxWidth:580,width:"100%",margin:"0 auto",boxShadow:"0 20px 60px rgba(0,0,0,0.08)"}}>
+          <LogoBadge/>
 
-      <div className="page top">
-        <div className="card si" style={{ margin: "0 auto" }}>
-
-          {/* Logo */}
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 24 }}>
-            <div className="logo"><div className="logo-dot" /><span className="logo-text">SafeCyber Kids</span></div>
+          {/* Level card */}
+          <div style={{background:level.bg,border:`3px solid ${level.border}`,borderRadius:24,padding:"20px 22px",textAlign:"center",marginBottom:18,boxShadow:`0 8px 30px ${level.color}28`}}>
+            <div className="pp" style={{fontSize:56,marginBottom:2}}>{level.emoji}</div>
+            <div className="fred" style={{color:level.color,fontSize:21,marginBottom:2}}>{level.label}</div>
+            <Stars count={level.stars}/>
+            <p className="nunito" style={{color:"#475569",fontSize:13,fontWeight:700,marginTop:6,lineHeight:1.5}}>{level.desc}</p>
           </div>
 
-          {/* Score hero */}
-          <div style={{ textAlign: "center", marginBottom: 22 }}>
-            <div style={{ fontSize: 44, marginBottom: 12, display: "inline-block", animation: "mascotHover 3s ease-in-out infinite" }}>
-              {pct >= 70 ? "🥳" : pct >= 50 ? "😄" : "😅"}
-            </div>
-            <div className="baloo score-big" style={{
-              fontSize: 72, fontWeight: 800, lineHeight: 1,
-              background: "linear-gradient(135deg,#a78bfa,#f472b6,#fbbf24)",
-              WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text",
-              filter: "drop-shadow(0 0 30px rgba(167,139,250,.25))",
-            }}>
-              {score}/{TOTAL}
-            </div>
-            <div className="baloo" style={{ fontSize: 16, color: "var(--text2)", fontWeight: 700, marginTop: 6 }}>
-              {pct}% de bonnes réponses
-            </div>
-          </div>
-
-          {/* Level */}
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
-            <div className="level-badge" style={{ background: level.bg, borderColor: level.border, color: level.color }}>
-              <span className="level-icon">{level.icon}</span>
-              {level.label}
-            </div>
-          </div>
-
-          {/* Bot message */}
-          <div className="bot-bubble" style={{ marginBottom: 20, background: level.bg, borderColor: level.border }}>
-            <div className="bot-avatar">🤖</div>
-            <p style={{ fontSize: 13, fontWeight: 700, color: "var(--text2)", lineHeight: 1.6 }}>
-              <span style={{ color: level.color, fontWeight: 900 }}>Cyber-Bot</span> dit :{" "}
-              <span style={{ color: "var(--text)" }}>{level.msg}</span>
-            </p>
-          </div>
-
-          {/* KPIs */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 20 }}>
+          {/* Stats */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:9,marginBottom:16}}>
             {[
-              { icon: "✅", val: score, label: "Bonnes réponses", c: "var(--teal)" },
-              { icon: "❌", val: TOTAL - score, label: "À retravailler", c: "var(--red)" },
-              { icon: "📊", val: `${pct}%`, label: "Score final", c: "var(--purple)" },
-            ].map(({ icon, val, label, c }) => (
-              <div key={label} className="kpi">
-                <div style={{ fontSize: 20, marginBottom: 5 }}>{icon}</div>
-                <div className="kpi-val" style={{ color: c }}>{val}</div>
-                <div className="kpi-label">{label}</div>
+              {label:"Score",value:`${score}/10`,bg:"#fef3c7",border:"#fbbf24",color:"#92400e",icon:"🎯"},
+              {label:"Réussite",value:`${pct}%`,bg:level.bg,border:level.border,color:level.color,icon:"📊"},
+              {label:"Temps",value:formatTime(timeUsed),bg:"#ede9fe",border:"#a78bfa",color:"#5b21b6",icon:"⏱"},
+            ].map(({label,value,bg,border,color,icon}) => (
+              <div key={label} style={{background:bg,border:`2px solid ${border}`,borderRadius:16,padding:"12px 6px",textAlign:"center"}}>
+                <div style={{fontSize:20,marginBottom:3}}>{icon}</div>
+                <div className="fred" style={{color,fontSize:19}}>{value}</div>
+                <div className="nunito" style={{color:"#475569",fontSize:10,marginTop:3,fontWeight:800}}>{label}</div>
               </div>
             ))}
           </div>
 
-          <div className="sep" />
-
-          {/* Recap */}
-          <div className="section-label">Résumé des réponses</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 252, overflowY: "auto", marginBottom: 22, paddingRight: 4 }}>
-            {QUESTIONS.map((qq, i) => {
-              const ok = answers[i] === qq.correct;
+          {/* Review */}
+          <h3 className="fred" style={{color:"#64748b",fontSize:12,marginBottom:7}}>📋 Résumé de tes réponses</h3>
+          <div style={{display:"flex",flexDirection:"column",gap:5,maxHeight:230,overflowY:"auto",marginBottom:18,paddingRight:3}}>
+            {questions.map((q,i) => {
+              const ok = answers[i] === q.correct;
               const na = answers[i] === undefined;
               return (
-                <div key={i} className={`recap-row ${na ? "recap-na" : ok ? "recap-ok" : "recap-ko"}`}>
-                  <span style={{ flexShrink: 0, fontSize: 14 }}>{na ? "⏰" : ok ? "✅" : "❌"}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      Q{i + 1} : {qq.q}
+                <div key={i} style={{
+                  background:ok?"rgba(34,197,94,0.08)":"rgba(239,68,68,0.07)",
+                  border:`2px solid ${ok?"rgba(34,197,94,0.25)":"rgba(239,68,68,0.2)"}`,
+                  borderRadius:11,padding:"7px 11px",display:"flex",alignItems:"center",gap:9
+                }}>
+                  <span style={{fontSize:15}}>{na?"⏰":ok?"✅":"❌"}</span>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div className="nunito" style={{color:"#475569",fontSize:11,fontWeight:700,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+                      Q{i+1}: {q.question}
                     </div>
-                    {!ok && !na && (
-                      <div style={{ fontSize: 11, marginTop: 3, opacity: .85 }}>✓ {qq.opts[qq.correct]}</div>
-                    )}
-                    {na && <div style={{ fontSize: 11, marginTop: 3, opacity: .8 }}>Temps écoulé</div>}
+                    {!ok&&!na&&<div className="nunito" style={{color:"#22c55e",fontSize:10,marginTop:1,fontWeight:700}}>✓ {q.options[q.correct]}</div>}
+                    {na&&<div className="nunito" style={{color:"#f97316",fontSize:10,marginTop:1,fontWeight:700}}>Pas répondu à temps ⏰</div>}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Level CTA — main action */}
-          <div style={{
-            padding: "20px 22px", borderRadius: 18, marginBottom: 10,
-            background: level.bg, border: `1.5px solid ${level.border}`,
-            display: "flex", flexDirection: "column", gap: 10,
-          }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 28 }}>{level.icon}</span>
-              <div>
-                <div className="baloo" style={{ fontSize: 14, fontWeight: 800, color: level.color }}>
-                  Ton niveau détecté : {level.label}
-                </div>
-                <div style={{ fontSize: 12, color: "var(--text2)", fontWeight: 600, marginTop: 2 }}>
-                  {pct >= 70 ? "Score ≥ 70%" : pct >= 40 ? "Score ≥ 40%" : "Score < 40%"} · {pct}% obtenu
-                </div>
-              </div>
+          {/* ── Dashboard CTA ── */}
+          <div style={{background:`linear-gradient(135deg,${level.dashColor}18,${level.dashColor}08)`,border:`2px solid ${level.dashColor}44`,borderRadius:20,padding:"16px 18px",marginBottom:12,textAlign:"center"}}>
+            <div style={{fontSize:"2.2rem",marginBottom:6}}>{level.mascot}</div>
+            <div className="fred" style={{fontSize:14,color:"#475569",marginBottom:3}}>
+              Ton dashboard t'attend !
             </div>
+            <div className="nunito" style={{fontSize:12,color:"#94a3b8",fontWeight:700,marginBottom:14}}>
+              Tu vas accéder au niveau adapté à tes compétences.
+            </div>
+
+            {/* ── BOUTON PRINCIPAL — FIXED ── */}
             <button
-              className="btn btn-primary"
-              style={{ width: "100%", padding: "14px", fontSize: 16, justifyContent: "center" }}
-              onClick={() => nav(level.route)}
+              onClick={() => {
+                const lvl = detectLevel(score, questions.length);
+                localStorage.setItem('userLevel', lvl);
+                navigate(getLevelRoute(getUserFromToken()?.role ?? 'ENFANT'));
+              }}
+              style={{
+                width:"100%", padding:"16px",
+                background: level.dashGrad,
+                border:"none", borderRadius:50,
+                color:"white", fontFamily:"'Nunito',sans-serif",
+                fontWeight:900, fontSize:16,
+                display:"flex", alignItems:"center", justifyContent:"center", gap:10,
+                boxShadow:`0 8px 24px ${level.dashColor}55`,
+                cursor:"pointer",
+                transition:"all .25s",
+              }}
+              onMouseEnter={e => { e.currentTarget.style.transform="scale(1.03) translateY(-2px)"; e.currentTarget.style.boxShadow=`0 14px 32px ${level.dashColor}66`; }}
+              onMouseLeave={e => { e.currentTarget.style.transform="scale(1) translateY(0)"; e.currentTarget.style.boxShadow=`0 8px 24px ${level.dashColor}55`; }}
             >
-              {level.routeIcon} {level.routeLabel}
+              <span style={{fontSize:22}}>{level.mascot}</span>
+              Accéder à mon Dashboard !
+              <ChevronRight style={{width:20,height:20}}/>
             </button>
           </div>
 
-          {/* Secondary */}
-          <button className="btn btn-ghost" style={{ width: "100%", fontSize: 13 }} onClick={() => nav("/")}>
-            🏠 Retour à l'accueil
+          {/* Refaire le quiz */}
+          <button
+            onClick={() => { setPhase("start"); setCurrent(0); setAnswers({}); setSelected(null); setTimeLeft(QUIZ_DURATION); }}
+            style={{width:"100%",padding:"11px",background:"transparent",border:"2px solid #e2e8f0",borderRadius:50,fontSize:13,color:"#94a3b8",fontWeight:700,transition:"all .2s"}}
+            onMouseEnter={e=>e.currentTarget.style.borderColor="#cbd5e1"}
+            onMouseLeave={e=>e.currentTarget.style.borderColor="#e2e8f0"}
+          >
+            🔄 Refaire le quiz
           </button>
 
-          <p style={{ textAlign: "center", fontSize: 11, color: "var(--text3)", fontWeight: 800, marginTop: 16, letterSpacing: ".03em" }}>
-            🤖 Cyber-Bot est fier de toi — bonne continuation !
-          </p>
         </div>
       </div>
     </>

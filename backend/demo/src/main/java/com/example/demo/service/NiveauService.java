@@ -63,7 +63,7 @@ public class NiveauService {
 
         // ✅ Determine Niveau
         Niveau niveau;
-        if (percentage >= 80) niveau = Niveau.PRO;
+        if (percentage >= 80) niveau = Niveau.EXPERT;
         else if (percentage >= 50) niveau = Niveau.INTERMEDIAIRE;
         else niveau = Niveau.DEBUTANT;
 

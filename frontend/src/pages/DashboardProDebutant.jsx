@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+﻿import { useState, useEffect, useRef, useCallback } from "react";
 
 /* ─── DATA ──────────────────────────────────────────────────────────────────── */
 const COURSES = [
@@ -341,7 +341,9 @@ function QuizView({course, onComplete, onBack}){
   const q=course.quiz[qi];
   const danger=t<=15, warn=t<=30&&!danger;
   const R=20,C=2*Math.PI*R;
-  const pBar=(qi/total)*100;
+  // const pBar=(qi/total)*100;
+
+
 
   if(phase==="result") return(
     <div className="as" style={{maxWidth:560,margin:"0 auto"}}>

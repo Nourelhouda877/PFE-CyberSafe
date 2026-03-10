@@ -73,7 +73,7 @@ public class ChildLearningService {
         Niveau newNiveau = oldNiveau;
 
         if (oldNiveau == Niveau.DEBUTANT && percentage >= 70) newNiveau = Niveau.INTERMEDIAIRE;
-        else if (oldNiveau == Niveau.INTERMEDIAIRE && percentage >= 85) newNiveau = Niveau.PRO;
+        else if (oldNiveau == Niveau.INTERMEDIAIRE && percentage >= 85) newNiveau = Niveau.EXPERT;
 
         user.setNiveau(newNiveau);
         userRepository.save(user);
@@ -230,7 +230,7 @@ public class ChildLearningService {
         if (oldNiveau == Niveau.DEBUTANT && percentage >= 70)
             newNiveau = Niveau.INTERMEDIAIRE;
         else if (oldNiveau == Niveau.INTERMEDIAIRE && percentage >= 80)
-            newNiveau = Niveau.PRO;
+            newNiveau = Niveau.EXPERT;
 
         user.setNiveau(newNiveau);
         userRepository.save(user);

@@ -89,7 +89,7 @@ public class ProfessionalController {
         com.example.demo.enums.Niveau niveau;
         if (score < 50) niveau = com.example.demo.enums.Niveau.DEBUTANT;
         else if (score <= 80) niveau = com.example.demo.enums.Niveau.INTERMEDIAIRE;
-        else niveau = com.example.demo.enums.Niveau.PRO;
+        else niveau = com.example.demo.enums.Niveau.EXPERT;
 
         user.setNiveau(niveau);
         userRepository.save(user);

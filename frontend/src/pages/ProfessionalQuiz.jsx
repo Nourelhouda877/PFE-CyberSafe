@@ -1,5 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import { getLevelRoute, detectLevel } from '../utils/levelRoute';
+import { getUserFromToken } from '../utils/token';
+
+
 
 const QUIZ_DURATION = 180;
 
@@ -287,7 +291,11 @@ export default function QuizWithTimer() {
             <button 
   className="cbtn" 
   style={{flex:1,padding:"14px",fontSize:15,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} 
-  onClick={() => navigate('/DashboardProDebutant')}
+  onClick={() => {
+  const lvl = detectLevel(score, questions.length);
+  localStorage.setItem('userLevel', lvl);
+  navigate(getLevelRoute(getUserFromToken()?.role ?? 'PROFESSIONNEL'));
+}}
 >
   Continuer vers le Dashboard
   <ChevronRight style={{width:18,height:18}}/>

@@ -47,7 +47,7 @@ public class QuizController {
         Niveau niveau;
         if (score < 50) niveau = Niveau.DEBUTANT;
         else if (score <= 80) niveau = Niveau.INTERMEDIAIRE;
-        else niveau = Niveau.PRO;
+        else niveau = Niveau.EXPERT;
 
         user.setNiveau(niveau);
         userRepository.save(user);
