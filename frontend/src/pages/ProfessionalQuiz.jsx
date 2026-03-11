@@ -98,6 +98,7 @@ export default function QuizWithTimer() {
   const [answers, setAnswers] = useState({});
   const [selected, setSelected] = useState(null);
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION);
+  const [redirectCountdown, setRedirectCountdown] = useState(3);
   const intervalRef = useRef(null);
 
   const endQuiz = useCallback(() => { clearInterval(intervalRef.current); setPhase("result"); }, []);
@@ -124,14 +125,59 @@ export default function QuizWithTimer() {
     setTimeout(() => nextQuestion(), 800);
   };
 
+  // Calculs du score et du niveau
   const score = questions.reduce((a,q,i) => a + (answers[i] === q.correct ? 1 : 0), 0);
   const pct = Math.round((score / questions.length) * 100);
   const timeUsed = QUIZ_DURATION - timeLeft;
   const danger = timeLeft <= 20;
   const warning = timeLeft <= 45 && timeLeft > 20;
 
-  // force beginner level regardless of score
-  const level = {label:"Débutant 🌱", color:"#94a3b8", desc:"Explorez nos formations pour progresser."};
+  // Détection du "niveau" via utilitaire et stockage pour usage ultérieur
+  const niveau = detectLevel(score, questions.length); // 'debutant' | 'intermediaire' | 'expert'
+  localStorage.setItem('userLevel', niveau);
+
+  // Objet de présentation selon le niveau obtenu
+  let level = {};
+  if (niveau === 'debutant') {
+    level = {
+      label: "Débutant 🌱",
+      color: "#94a3b8",
+      desc: "Vous débutez en cybersécurité. Continuez l'apprentissage."
+    };
+  } else if (niveau === 'intermediaire') {
+    level = {
+      label: "Intermédiaire ⚡",
+      color: "#22d3ee",
+      desc: "Bon niveau ! Continuez pour devenir expert."
+    };
+  } else {
+    level = {
+      label: "Expert 🔥",
+      color: "#a78bfa",
+      desc: "Excellent ! Vous avez un niveau avancé."
+    };
+  }
+
+  // on passe par l'utilitaire pour générer la route de redirection
+  const dashboardRoute = getLevelRoute('PROFESSIONNEL');
+
+  // Redirection automatique après 3 secondes quand phase === "result"
+  useEffect(() => {
+    if (phase !== "result") return;
+
+    const countdownInterval = setInterval(() => {
+      setRedirectCountdown(prev => {
+        if (prev <= 1) {
+          clearInterval(countdownInterval);
+          navigate(dashboardRoute);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(countdownInterval);
+  }, [phase, dashboardRoute, navigate]);
 
   const radius = 30, circ = 2 * Math.PI * radius;
   const dashOffset = circ * (1 - timeLeft / QUIZ_DURATION);
@@ -287,15 +333,24 @@ export default function QuizWithTimer() {
               );
             })}
           </div>
-          <div style={{display:"flex",gap:12}}>
-            <button 
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+<button 
   className="cbtn" 
   style={{flex:1,padding:"14px",fontSize:15,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} 
   onClick={() => {
-  const lvl = detectLevel(score, questions.length);
-  localStorage.setItem('userLevel', lvl);
-  navigate(getLevelRoute(getUserFromToken()?.role ?? 'PROFESSIONNEL'));
-}}
+    const lvl = detectLevel(score, questions.length);
+    localStorage.setItem("userLevel", lvl);
+
+    if (lvl === "debutant") {
+      navigate("/DashboardProDebutant");          // ✅ corrigé
+    } 
+    else if (lvl === "intermediaire") {
+      navigate("/DashboardProIntermediare");     // ✅ corrigé
+    } 
+    else {
+      navigate("/DashboardProExpert");           // ✅ corrigé
+    }
+  }}
 >
   Continuer vers le Dashboard
   <ChevronRight style={{width:18,height:18}}/>

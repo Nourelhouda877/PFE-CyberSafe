@@ -1,12 +1,5 @@
 package com.example.demo.controller;
 
-import com.example.demo.entity.Quiz;
-import com.example.demo.entity.User;
-import com.example.demo.enums.Niveau;
-import com.example.demo.payload.ApiResponse;
-import com.example.demo.payload.ScoreRequest;
-import com.example.demo.repository.UserRepository;
-import com.example.demo.service.QuizService;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,13 +11,22 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.entity.Quiz;
+import com.example.demo.entity.User;
+import com.example.demo.enums.Niveau;
+import com.example.demo.payload.ApiResponse;
+import com.example.demo.payload.ScoreRequest;
+import com.example.demo.repository.UserRepository;
+import com.example.demo.service.QuizService;
+
 @RestController
 @RequestMapping("/api/quiz")
 public class QuizController {
 
     @Autowired
     private UserRepository userRepository;
-    @Autowired
+
+    // constructor injection is used for QuizService, no need for @Autowired on field
     private final QuizService quizService;
 
     public QuizController(QuizService quizService) {
@@ -41,7 +43,8 @@ public class QuizController {
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) return ResponseEntity.status(404).body(new ApiResponse(false, "User not found"));
 
-        int score = request.getScore() != null ? request.getScore() : 0;
+        Integer rawScore = request.getScore();
+        int score = (rawScore != null) ? rawScore : 0;
 
         // Simple thresholds: <50 DEBUTANT, 50-80 INTERMEDIAIRE, >80 PRO
         Niveau niveau;
