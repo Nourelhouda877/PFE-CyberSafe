@@ -21,18 +21,14 @@ public class Question {
 
     private String questionText;
 
-    private String opt1;
-    private String opt2;
-    private String opt3;
-    private String opt4;
-
-    private String correctOpti;
-
     private String competenceTag;
 
     @ManyToOne
     @JoinColumn(name = "quiz_id")
     private Quiz quiz;
+
+    @OneToMany(mappedBy = "question", cascade = jakarta.persistence.CascadeType.ALL)
+    private List<Option> options;
 
     @OneToMany(mappedBy = "question")
     private List<UserAnswer> userAnswers;
@@ -40,17 +36,12 @@ public class Question {
     // ======= Constructors =======
     public Question() {}
 
-    public Question(Long id, String questionText, String opt1, String opt2, String opt3, String opt4,
-                    String correctOpti, String competenceTag, Quiz quiz) {
+    public Question(Long id, String questionText, String competenceTag, Quiz quiz, List<Option> options) {
         this.id = id;
         this.questionText = questionText;
-        this.opt1 = opt1;
-        this.opt2 = opt2;
-        this.opt3 = opt3;
-        this.opt4 = opt4;
-        this.correctOpti = correctOpti;
         this.competenceTag = competenceTag;
         this.quiz = quiz;
+        this.options = options;
     }
 
     // ======= Getters & Setters =======
@@ -70,46 +61,6 @@ public class Question {
         this.questionText = questionText;
     }
 
-    public String getOpt1() {
-        return opt1;
-    }
-
-    public void setOpt1(String opt1) {
-        this.opt1 = opt1;
-    }
-
-    public String getOpt2() {
-        return opt2;
-    }
-
-    public void setOpt2(String opt2) {
-        this.opt2 = opt2;
-    }
-
-    public String getOpt3() {
-        return opt3;
-    }
-
-    public void setOpt3(String opt3) {
-        this.opt3 = opt3;
-    }
-
-    public String getOpt4() {
-        return opt4;
-    }
-
-    public void setOpt4(String opt4) {
-        this.opt4 = opt4;
-    }
-
-    public String getCorrectOpti() {
-        return correctOpti;
-    }
-
-    public void setCorrectOpti(String correctOpti) {
-        this.correctOpti = correctOpti;
-    }
-
     public String getCompetenceTag() {
         return competenceTag;
     }
@@ -126,15 +77,19 @@ public class Question {
         this.quiz = quiz;
     }
 
+    public List<Option> getOptions() {
+        return options;
+    }
+
+    public void setOptions(List<Option> options) {
+        this.options = options;
+    }
+
     public List<UserAnswer> getUserAnswers() {
         return userAnswers;
     }
 
     public void setUserAnswers(List<UserAnswer> userAnswers) {
         this.userAnswers = userAnswers;
-    }
-
-    public String getCorrectOption() {
-        return correctOpti;
     }
 }

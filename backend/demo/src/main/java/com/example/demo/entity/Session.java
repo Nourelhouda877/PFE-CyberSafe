@@ -1,19 +1,23 @@
 package com.example.demo.entity;
 
 import java.util.List;
-
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.Table;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.EnumType;
+import java.util.Set;
 
 import com.example.demo.enums.Niveau;
 import com.example.demo.enums.Profil;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "sessions")
@@ -36,11 +40,22 @@ public class Session {
     @Column(columnDefinition = "TEXT")
     private String description;
 
+    // Relation 1:N avec Cours
     @OneToMany(mappedBy = "session")
     private List<Cours> coursList;
 
+    // Relation 1:N avec Quiz
     @OneToMany(mappedBy = "session")
     private List<Quiz> quizs;
+
+    // Relation N:M avec User (les utilisateurs qui suivent cette session)
+    @ManyToMany
+    @JoinTable(
+        name = "user_sessions",
+        joinColumns = @JoinColumn(name = "session_id"),
+        inverseJoinColumns = @JoinColumn(name = "user_id")
+    )
+    private Set<User> users;
 
     // ======= Constructors =======
     public Session() {}
@@ -55,63 +70,30 @@ public class Session {
     }
 
     // ======= Getters & Setters =======
-    public Long getId() {
-        return id;
-    }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
 
-    public String getTitle() {
-        return title;
-    }
+    public Niveau getNiveau() { return niveau; }
+    public void setNiveau(Niveau niveau) { this.niveau = niveau; }
 
-    public void setTitle(String title) {
-        this.title = title;
-    }
-
-    public Niveau getNiveau() {
-        return niveau;
-    }
-
-    public void setNiveau(Niveau niveau) {
-        this.niveau = niveau;
-    }
-
-    public Integer getOrdre() {
-        return ordre;
-    }
-
-    public void setOrdre(Integer ordre) {
-        this.ordre = ordre;
-    }
+    public Integer getOrdre() { return ordre; }
+    public void setOrdre(Integer ordre) { this.ordre = ordre; }
 
     public Profil getProfil() { return profil; }
     public void setProfil(Profil profil) { this.profil = profil; }
 
-    public String getDescription() {
-        return description;
-    }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
 
-    public void setDescription(String description) {
-        this.description = description;
-    }
+    public List<Cours> getCoursList() { return coursList; }
+    public void setCoursList(List<Cours> coursList) { this.coursList = coursList; }
 
-    public List<Cours> getCoursList() {
-        return coursList;
-    }
+    public List<Quiz> getQuizs() { return quizs; }
+    public void setQuizs(List<Quiz> quizs) { this.quizs = quizs; }
 
-    public void setCoursList(List<Cours> coursList) {
-        this.coursList = coursList;
-    }
-
-    public List<Quiz> getQuizs() {
-        return quizs;
-    }
-
-    public void setQuizs(List<Quiz> quizs) {
-        this.quizs = quizs;
-    }
+    public Set<User> getUsers() { return users; }
+    public void setUsers(Set<User> users) { this.users = users; }
 }
-

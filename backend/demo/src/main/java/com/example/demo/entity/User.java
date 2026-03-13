@@ -14,9 +14,11 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
-
 
 @Entity
 @Table(name = "users")
@@ -27,28 +29,26 @@ public class User {
     private Long id;
 
     private Integer age;
-
     private LocalDateTime dateCrea;
-
     private String nom;
     private String prenom;
     private String email;
-
     private String password;
 
     @Enumerated(EnumType.STRING)
     private Role role; // ENFANT / PROFESSIONNEL / ADMIN
 
     private String provider; // LOCAL / GOOGLE / FACEBOOK
-
     private String providerId; // id du provider social
 
     @Enumerated(EnumType.STRING)
     private Niveau niveau;  // DEBUTANT / INTERMEDIAIRE / PRO
-
     private String profession; // si profil = professionnel
+
     @Enumerated(EnumType.STRING)
     private Profil profil; // ENFANT / PROFESSIONNEL
+
+    // ================= Relations =================
 
     @OneToMany(mappedBy = "user")
     private List<UserAnswer> userAnswers;
@@ -59,9 +59,16 @@ public class User {
     @OneToMany(mappedBy = "user")
     private List<ChatbotLog> chatbotLogs;
 
-    // ======= Constructeurs =======
-    public User() {
-    }
+    @ManyToMany
+    @JoinTable(
+        name = "user_sessions",
+        joinColumns = @JoinColumn(name = "user_id"),
+        inverseJoinColumns = @JoinColumn(name = "session_id")
+    )
+    private List<Session> sessions; // User peut suivre plusieurs Sessions
+
+    // ================= Constructors =================
+    public User() {}
 
     public User(Long id, Integer age, LocalDateTime dateCrea, String email, String password,
                 Niveau niveau, String profession, Profil profil, Role role, String provider, String providerId) {
@@ -78,158 +85,72 @@ public class User {
         this.providerId = providerId;
     }
 
-    // ======= Getters et Setters =======
-    public Long getId() {
-        return id;
-    }
+    // ================= Getters & Setters =================
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    public Integer getAge() { return age; }
+    public void setAge(Integer age) { this.age = age; }
 
-    public Integer getAge() {
-        return age;
-    }
+    public LocalDateTime getDateCrea() { return dateCrea; }
+    public void setDateCrea(LocalDateTime dateCrea) { this.dateCrea = dateCrea; }
 
-    public void setAge(Integer age) {
-        this.age = age;
-    }
+    public String getNom() { return nom; }
+    public void setNom(String nom) { this.nom = nom; }
 
-    public LocalDateTime getDateCrea() {
-        return dateCrea;
-    }
+    public String getPrenom() { return prenom; }
+    public void setPrenom(String prenom) { this.prenom = prenom; }
 
-    public void setDateCrea(LocalDateTime dateCrea) {
-        this.dateCrea = dateCrea;
-    }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
 
-    public String getNom() {
-        return nom;
-    }
-
-    public void setNom(String nom) {
-        this.nom = nom;
-    }
-
-    public String getPrenom() {
-        return prenom;
-    }
-
-    public void setPrenom(String prenom) {
-        this.prenom = prenom;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
-    }
-
-    /**
-     * Retourne un nom complet affichable (nom + prenom, ou fallback email).
-     */
     public String getFullName() {
-        if (nom != null && !nom.isEmpty() || prenom != null && !prenom.isEmpty()) {
+        if ((nom != null && !nom.isEmpty()) || (prenom != null && !prenom.isEmpty())) {
             return (prenom != null ? prenom : "").trim() + " " + (nom != null ? nom : "").trim();
         }
-        if (this.email != null && !this.email.isEmpty()) {
+        if (email != null && !email.isEmpty()) {
             try {
-                String local = this.email.split("@", 2)[0];
+                String local = email.split("@", 2)[0];
                 String display = local.replaceAll("[._]+", " ");
-                if (display.length() > 0) {
+                if (display.length() > 0)
                     return Character.toUpperCase(display.charAt(0)) + display.substring(1);
-                }
-                return this.email;
-            } catch (Exception e) {
-                return this.email;
-            }
+                return email;
+            } catch (Exception e) { return email; }
         }
         return "";
     }
 
     @JsonIgnore
-    public String getPassword() {
-        return password;
-    }
+    public String getPassword() { return password; }
+    public void setPassword(String password) { this.password = password; }
 
-    public void setPassword(String password) {
-        this.password = password;
-    }
+    public Role getRole() { return role; }
+    public void setRole(Role role) { this.role = role; }
 
-    public Role getRole() {
-        return role;
-    }
+    public String getProvider() { return provider; }
+    public void setProvider(String provider) { this.provider = provider; }
 
-    public void setRole(Role role) {
-        this.role = role;
-    }
+    public String getProviderId() { return providerId; }
+    public void setProviderId(String providerId) { this.providerId = providerId; }
 
-    public String getProvider() {
-        return provider;
-    }
+    public Niveau getNiveau() { return niveau; }
+    public void setNiveau(Niveau niveau) { this.niveau = niveau; }
 
-    public void setProvider(String provider) {
-        this.provider = provider;
-    }
+    public String getProfession() { return profession; }
+    public void setProfession(String profession) { this.profession = profession; }
 
-    public String getProviderId() {
-        return providerId;
-    }
+    public Profil getProfil() { return profil; }
+    public void setProfil(Profil profil) { this.profil = profil; }
 
-    public void setProviderId(String providerId) {
-        this.providerId = providerId;
-    }
+    public List<UserAnswer> getUserAnswers() { return userAnswers; }
+    public void setUserAnswers(List<UserAnswer> userAnswers) { this.userAnswers = userAnswers; }
 
-    public Niveau getNiveau() {
-        return niveau;
-    }
+    public List<Score> getScores() { return scores; }
+    public void setScores(List<Score> scores) { this.scores = scores; }
 
-    public void setNiveau(Niveau niveau) {
-        this.niveau = niveau;
-    }
+    public List<ChatbotLog> getChatbotLogs() { return chatbotLogs; }
+    public void setChatbotLogs(List<ChatbotLog> chatbotLogs) { this.chatbotLogs = chatbotLogs; }
 
-    public String getProfession() {
-        return profession;
-    }
-
-    public void setProfession(String profession) {
-        this.profession = profession;
-    }
-
-    public Profil getProfil() {
-        return profil;
-    }
-
-    public void setProfil(Profil profil) {
-        this.profil = profil;
-    }
-
-    public List<UserAnswer> getUserAnswers() {
-        return userAnswers;
-    }
-
-    public void setUserAnswers(List<UserAnswer> userAnswers) {
-        this.userAnswers = userAnswers;
-    }
-
-    public List<Score> getScores() {
-        return scores;
-    }
-
-    public void setScores(List<Score> scores) {
-        this.scores = scores;
-    }
-
-    public List<ChatbotLog> getChatbotLogs() {
-        return chatbotLogs;
-    }
-
-    public void setChatbotLogs(List<ChatbotLog> chatbotLogs) {
-        this.chatbotLogs = chatbotLogs;
-    }
+    public List<Session> getSessions() { return sessions; }
+    public void setSessions(List<Session> sessions) { this.sessions = sessions; }
 }
-
-
-

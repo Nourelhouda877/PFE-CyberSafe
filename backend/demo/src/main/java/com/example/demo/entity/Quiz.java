@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.example.demo.enums.QuizType;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -34,13 +35,12 @@ public class Quiz {
     @JoinColumn(name = "cours_id")
     private Cours cours;
 
-    @OneToMany(mappedBy = "quiz")
+    @OneToMany(mappedBy = "quiz", cascade = CascadeType.ALL)
     private List<Question> questions;
 
-    @OneToMany(mappedBy = "quiz")
+    @OneToMany(mappedBy = "quiz", cascade = CascadeType.ALL)
     private List<Score> scores;
 
-    // ======= Constructors =======
     public Quiz() {}
 
     public Quiz(Long id, QuizType type, Session session, Cours cours) {
@@ -50,52 +50,22 @@ public class Quiz {
         this.cours = cours;
     }
 
-    // ======= Getters & Setters =======
-    public Long getId() {
-        return id;
-    }
+    // ===== Getters & Setters =====
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    public QuizType getType() { return type; }
+    public void setType(QuizType type) { this.type = type; }
 
-    public QuizType getType() {
-        return type;
-    }
+    public Session getSession() { return session; }
+    public void setSession(Session session) { this.session = session; }
 
-    public void setType(QuizType type) {
-        this.type = type;
-    }
+    public Cours getCours() { return cours; }
+    public void setCours(Cours cours) { this.cours = cours; }
 
-    public Session getSession() {
-        return session;
-    }
+    public List<Question> getQuestions() { return questions; }
+    public void setQuestions(List<Question> questions) { this.questions = questions; }
 
-    public void setSession(Session session) {
-        this.session = session;
-    }
-
-    public Cours getCours() {
-        return cours;
-    }
-
-    public void setCours(Cours cours) {
-        this.cours = cours;
-    }
-
-    public List<Question> getQuestions() {
-        return questions;
-    }
-
-    public void setQuestions(List<Question> questions) {
-        this.questions = questions;
-    }
-
-    public List<Score> getScores() {
-        return scores;
-    }
-
-    public void setScores(List<Score> scores) {
-        this.scores = scores;
-    }
+    public List<Score> getScores() { return scores; }
+    public void setScores(List<Score> scores) { this.scores = scores; }
 }
