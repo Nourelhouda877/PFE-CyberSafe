@@ -1,8 +1,14 @@
 package com.example.demo.service;
 
+import java.time.LocalDateTime;
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+
 import com.example.demo.dto.AnswerDTO;
 import com.example.demo.dto.MiniQuizSubmission;
 import com.example.demo.dto.NiveauResponse;
+import com.example.demo.entity.Option;
 import com.example.demo.entity.Question;
 import com.example.demo.entity.Score;
 import com.example.demo.entity.Session;
@@ -12,11 +18,6 @@ import com.example.demo.repository.QuestionRepository;
 import com.example.demo.repository.ScoreRepository;
 import com.example.demo.repository.SessionRepository;
 import com.example.demo.repository.UserRepository;
-
-import org.springframework.stereotype.Service;
-
-import java.time.LocalDateTime;
-import java.util.List;
 
 @Service
 public class NiveauService {
@@ -38,40 +39,45 @@ public class NiveauService {
 
     public NiveauResponse evaluateMiniQuiz(MiniQuizSubmission submission) {
 
-        // ✅ Get User
+        // 🔹 Récupérer l'utilisateur
         User user = userRepository.findById(submission.getUserId())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         int correctCount = 0;
         int totalQuestions = submission.getAnswers().size();
 
-        // ✅ Check Answers
+        // 🔹 Vérifier les réponses
         for (AnswerDTO answerDTO : submission.getAnswers()) {
 
             Question question = questionRepository.findById(answerDTO.getQuestionId())
                     .orElseThrow(() -> new RuntimeException("Question not found"));
 
-            int correctOption = Integer.parseInt(question.getCorrectOption());
+            // 🔹 Trouver l'option correcte
+            Option correctOption = question.getOptions()
+                    .stream()
+                    .filter(o -> Boolean.TRUE.equals(o.getIsCorrect()))
+                    .findFirst()
+                    .orElseThrow(() -> new RuntimeException("Correct option not found"));
 
-            if (correctOption == answerDTO.getAnswerOption()) {
+            if (correctOption.getId().equals(answerDTO.getAnswerOption())) {
                 correctCount++;
             }
         }
 
-        // ✅ Score %
+        // 🔹 Calcul du score %
         double percentage = ((double) correctCount / totalQuestions) * 100;
 
-        // ✅ Determine Niveau
+        // 🔹 Déterminer le niveau
         Niveau niveau;
         if (percentage >= 80) niveau = Niveau.EXPERT;
         else if (percentage >= 50) niveau = Niveau.INTERMEDIAIRE;
         else niveau = Niveau.DEBUTANT;
 
-        // ✅ Save Niveau
+        // 🔹 Sauvegarder le niveau
         user.setNiveau(niveau);
         userRepository.save(user);
 
-        // ✅ Save Score
+        // 🔹 Sauvegarder le score
         Score score = new Score();
         score.setUser(user);
 
@@ -84,12 +90,9 @@ public class NiveauService {
         score.setDatePassage(LocalDateTime.now());
         scoreRepository.save(score);
 
-        // ✅ 🔥 Get REAL Sessions Pack from DB
+        // 🔹 Récupérer les sessions correspondant au profil et niveau
         List<Session> sessions = sessionRepository
-                .findByProfilAndNiveauOrderByOrdre(
-                        user.getProfil(),
-                        niveau
-                );
+                .findByProfilAndNiveauOrderByOrdre(user.getProfil(), niveau);
 
         List<String> sessionTitles = sessions.stream()
                 .map(Session::getTitle)
@@ -98,4 +101,3 @@ public class NiveauService {
         return new NiveauResponse(niveau, sessionTitles);
     }
 }
-

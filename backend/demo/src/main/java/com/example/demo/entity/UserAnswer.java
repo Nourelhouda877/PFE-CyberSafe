@@ -66,7 +66,7 @@ public class UserAnswer {
     public void setId(Long id) { this.id = id; }
 
     public String getSelectedOption() { return selectedOption; }
-    public void setSelectedOption(String selectedOption) { this.selectedOption = selectedOption; }
+    public void setSelectedOption(Option selectedOption2) { this.selectedOption = selectedOption2; }
 
     public Boolean getIsCorrect() { return isCorrect; }
     public void setIsCorrect(Boolean isCorrect) { this.isCorrect = isCorrect; }

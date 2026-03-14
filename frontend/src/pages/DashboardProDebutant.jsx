@@ -583,6 +583,39 @@ const TOTAL_COURS = PARCOURS.reduce((s, p) => p.sessions.reduce((ss, sess) => ss
 const TOTAL_XP = PARCOURS.reduce((s, p) => s + p.xp, 0);
 
 /* ══════════════════════════════════════════════════════════════════════════════
+   QUIZ FINAL — 20 questions couvrant tous les modules du niveau Débutant
+   NOTE: accepte toutes les réponses (bonnes ou fausses) sans blocage
+══════════════════════════════════════════════════════════════════════════════ */
+const FINAL_QUIZ_QUESTIONS = [
+  // Module 1 — Intro cybersécurité
+  { q: "La triade CIA en cybersécurité signifie :", opts: ["Confidentialité, Intégrité, Disponibilité", "Contrôle, Identification, Autorisation", "Chiffrement, Intégrité, Authentification", "Confidentialité, Infrastructure, Accès"], a: 0, module: "Introduction à la cybersécurité" },
+  { q: "RSSI signifie :", opts: ["Responsable Sécurité des Systèmes d'Information", "Réseau Sécurisé Système Informatique", "Registre de Sécurité des Services Internes", "Règlement de Sécurité des Systèmes d'Internet"], a: 0, module: "Introduction à la cybersécurité" },
+  { q: "Un ransomware est un logiciel qui :", opts: ["Accélère l'ordinateur", "Chiffre les données et demande une rançon", "Protège les données sensibles", "Analyse les vulnérabilités réseau"], a: 1, module: "Introduction à la cybersécurité" },
+  { q: "En cas de violation de données, le RGPD impose une notification à la CNIL dans :", opts: ["24h", "48h", "72h", "7 jours"], a: 2, module: "Introduction à la cybersécurité" },
+  // Module 2 — Mots de passe
+  { q: "Le credential stuffing exploite :", opts: ["Des mots du dictionnaire", "Des credentials leakés d'autres services", "Des mots de passe générés aléatoirement", "Des vulnérabilités système"], a: 1, module: "Gestion des mots de passe" },
+  { q: "Selon le NIST SP 800-63B, quel est le principal critère de robustesse d'un mot de passe ?", opts: ["Les caractères spéciaux", "La longueur du mot de passe", "L'utilisation de majuscules", "Les chiffres en suffixe"], a: 1, module: "Gestion des mots de passe" },
+  { q: "Le modèle de sécurité Zero-Knowledge dans un gestionnaire de mots de passe signifie :", opts: ["Le provider peut voir vos mots de passe en cas de besoin", "Le provider ne peut jamais déchiffrer vos données", "Aucun chiffrement n'est utilisé", "Les données sont stockées localement uniquement"], a: 1, module: "Gestion des mots de passe" },
+  { q: "FIDO2/WebAuthn se distingue notamment par sa résistance au :", opts: ["Brute force", "Phishing", "SQL Injection", "DDoS"], a: 1, module: "Gestion des mots de passe" },
+  // Module 3 — Phishing
+  { q: "Le spear phishing se différencie du phishing classique car :", opts: ["Il cible les réseaux WiFi", "Il est ciblé et personnalisé", "Il utilise des SMS", "Il exploite des failles réseau"], a: 1, module: "Phishing & ingénierie sociale" },
+  { q: "La 'fraude au président' est aussi connue sous le nom de :", opts: ["Ransomware Attack", "Business Email Compromise (BEC)", "DDoS ciblé", "SQL Injection"], a: 1, module: "Phishing & ingénierie sociale" },
+  { q: "SPF, DKIM et DMARC permettent de vérifier :", opts: ["Le contenu du message", "L'authenticité de l'expéditeur email", "La taille de la pièce jointe", "La vitesse d'envoi"], a: 1, module: "Phishing & ingénierie sociale" },
+  { q: "Face à un email suspect, la première action correcte est :", opts: ["Transférer à un collègue", "Cliquer pour vérifier si c'est vrai", "Signaler à l'équipe sécurité sans cliquer", "Le supprimer immédiatement"], a: 2, module: "Phishing & ingénierie sociale" },
+  // Module 4 — Appareils
+  { q: "Un zero-day est une vulnérabilité :", opts: ["Connue depuis 0 jour", "Inconnue du fabricant, sans patch disponible", "Patchée depuis moins d'un jour", "Sans score CVSS"], a: 1, module: "Sécurité des appareils" },
+  { q: "La principale différence entre un antivirus traditionnel et un EDR est :", opts: ["Le prix", "L'EDR analyse les comportements, pas seulement les signatures", "L'antivirus est plus rapide", "L'EDR est réservé aux grandes entreprises"], a: 1, module: "Sécurité des appareils" },
+  { q: "BitLocker est utilisé pour :", opts: ["Gérer les mots de passe", "Chiffrer le disque dur", "Bloquer les sites malveillants", "Scanner les virus"], a: 1, module: "Sécurité des appareils" },
+  // Module 5 — Navigation
+  { q: "HTTPS garantit uniquement :", opts: ["Que le site est légitime", "Que la communication est chiffrée", "Que le site est sécurisé à 100%", "L'identité du propriétaire du site"], a: 1, module: "Navigation Internet sécurisée" },
+  { q: "L'attaque 'Evil Twin' consiste à :", opts: ["Envoyer un email malveillant", "Créer un faux point d'accès Wi-Fi avec le même nom que le légitime", "Infecter un routeur légitime", "Bloquer l'accès internet"], a: 1, module: "Navigation Internet sécurisée" },
+  { q: "Le mode navigation privée/incognito :", opts: ["Rend anonyme sur internet", "Cache uniquement la navigation localement sur l'appareil", "Empêche tous les trackers", "Chiffre les communications"], a: 1, module: "Navigation Internet sécurisée" },
+  // Module 6 — Protection données
+  { q: "La règle de sauvegarde 3-2-1 signifie :", opts: ["3 disques durs, 2 NAS, 1 cloud", "3 copies, 2 supports différents, 1 hors site", "3 sauvegardes par jour, 2 semaines, 1 hors site", "3 serveurs, 2 datacenters, 1 cloud"], a: 1, module: "Protection des données" },
+  { q: "La PSSI (Politique de Sécurité des SI) s'applique à :", opts: ["Uniquement aux équipes IT", "L'ensemble des collaborateurs et prestataires", "Seulement aux dirigeants", "Aux nouveaux employés pendant 1 an"], a: 1, module: "Protection des données" },
+];
+
+/* ══════════════════════════════════════════════════════════════════════════════
    STYLES — Thème dark professionnel
 ══════════════════════════════════════════════════════════════════════════════ */
 const S = `
@@ -617,14 +650,12 @@ input, select { font-family: inherit; }
 .serif { font-family: 'Instrument Serif', serif; }
 .mono { font-family: 'JetBrains Mono', monospace; }
 
-/* ── Layout ── */
 .app { display: flex; height: 100vh; overflow: hidden; }
 .sidebar { width: 248px; min-width: 248px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
 .content-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .topbar { height: 56px; min-height: 56px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); background: var(--bg); }
 .page { flex: 1; overflow-y: auto; padding: 28px 32px; }
 
-/* ── Sidebar ── */
 .logo-mark { width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(135deg,#22d3ee,#a78bfa); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .nav-section-label { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); padding: 0 14px; margin: 18px 0 5px; }
 .nav-link { display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: var(--r-sm); font-size: 13px; font-weight: 500; color: var(--text2); cursor: pointer; transition: all .14s; margin: 1px 8px; white-space: nowrap; overflow: hidden; }
@@ -634,7 +665,6 @@ input, select { font-family: inherit; }
 .nav-sub:hover { color: var(--text2); background: var(--surface2); }
 .nav-sub.active { color: var(--text); font-weight: 600; }
 
-/* ── Buttons ── */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 18px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; transition: all .15s; white-space: nowrap; }
 .btn-xs { padding: 5px 12px; font-size: 12px; border-radius: 6px; gap: 5px; }
 .btn-sm { padding: 7px 14px; font-size: 12px; gap: 6px; }
@@ -647,88 +677,72 @@ input, select { font-family: inherit; }
 .btn-subtle { background: rgba(255,255,255,.05); color: var(--text2); }
 .btn-subtle:hover { background: rgba(255,255,255,.09); color: var(--text); }
 
-/* ── Cards ── */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); }
 .card-inset { background: rgba(255,255,255,0.018); border: 1px solid var(--border); border-radius: var(--r-sm); }
 .hoverable { transition: border-color .18s, box-shadow .18s, transform .18s; }
 .hoverable:hover { border-color: var(--border2); box-shadow: 0 8px 32px rgba(0,0,0,.4); transform: translateY(-1px); }
 
-/* ── Badge ── */
 .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 99px; font-size: 10px; font-weight: 600; letter-spacing: .03em; }
 .badge-outline { border: 1px solid; background: transparent; }
 
-/* ── Progress ── */
 .prog { height: 3px; background: rgba(255,255,255,.06); border-radius: 99px; overflow: hidden; }
 .prog-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg,var(--accent),var(--accent2)); transition: width .9s cubic-bezier(.4,0,.2,1); }
 .prog-sm { height: 2px; }
 
-/* ── KPI ── */
 .kpi-label { font-size: 11px; font-weight: 500; color: var(--text3); text-transform: uppercase; letter-spacing: .07em; margin-bottom: 10px; }
 .kpi-value { font-size: 28px; font-weight: 300; color: var(--text); line-height: 1; margin-bottom: 4px; }
 .kpi-sub { font-size: 12px; color: var(--text3); }
 
-/* ── Cours tabs ── */
 .ctab { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: var(--r-sm); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: all .15s; border: 1px solid transparent; text-align: left; width: 100%; background: transparent; color: var(--text2); }
 .ctab:hover { background: var(--surface3); color: var(--text); }
 .ctab.ct-on { background: rgba(34,211,238,0.07); border-color: rgba(34,211,238,0.18); color: var(--accent); }
 .ctab.ct-done { color: var(--green); }
 
-/* ── Quiz ── */
 .qopt { width: 100%; padding: 13px 16px; background: rgba(255,255,255,.025); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--text2); font-family: inherit; font-size: 14px; font-weight: 400; text-align: left; display: flex; align-items: center; gap: 12px; transition: all .16s; line-height: 1.45; }
 .qopt:hover:not(:disabled) { background: rgba(34,211,238,.06); border-color: rgba(34,211,238,.2); color: var(--text); transform: translateX(2px); }
 .qopt:disabled { cursor: not-allowed; }
 .qopt.q-correct { background: rgba(52,211,153,.08)!important; border-color: rgba(52,211,153,.35)!important; color: #34d399!important; }
 .qopt.q-wrong { background: rgba(248,113,113,.07)!important; border-color: rgba(248,113,113,.3)!important; color: #f87171!important; }
+.qopt.q-selected-final { background: rgba(34,211,238,.08)!important; border-color: rgba(34,211,238,.3)!important; color: var(--accent)!important; }
 
-/* ── Video ── */
 .vid-wrap { position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: var(--r); background: #0a0d17; }
 .vid-wrap iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
 
-/* ── Input ── */
 .inp { width: 100%; padding: 10px 14px; background: var(--surface2); border: 1px solid var(--border2); border-radius: var(--r-sm); color: var(--text); font-size: 13.5px; font-family: inherit; font-weight: 400; transition: border-color .15s; outline: none; }
 .inp:focus { border-color: var(--accent); background: var(--surface3); box-shadow: 0 0 0 3px rgba(34,211,238,0.08); }
 .inp::placeholder { color: var(--text3); }
 .inp-label { font-size: 10.5px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: .07em; margin-bottom: 5px; display: block; }
 
-/* ── Modal ── */
 .modal-bg { position: fixed; inset: 0; background: rgba(6,8,16,0.75); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; z-index: 9999; }
-
-/* ── Drop panel ── */
 .drop-panel { position: absolute; top: calc(100% + 8px); background: var(--surface); border: 1px solid var(--border2); border-radius: var(--r); box-shadow: 0 16px 48px rgba(0,0,0,.5); z-index: 9999; overflow: hidden; animation: slideDown .18s ease; }
-
-/* ── Separator ── */
 .sep { height: 1px; background: var(--border); }
-
-/* ── Content point ── */
 .cp { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: rgba(255,255,255,.018); border: 1px solid var(--border); border-radius: var(--r-sm); transition: border-color .2s; }
 .cp:hover { border-color: var(--border2); }
 .cp-num { width: 22px; height: 22px; border-radius: 5px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono',monospace; font-size: 10px; font-weight: 500; }
 
-/* ── Session card ── */
 .sess-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; transition: all .2s; cursor: pointer; }
 .sess-card:hover:not(.locked) { border-color: var(--border2); transform: translateY(-2px); box-shadow: 0 12px 40px rgba(0,0,0,.4); }
 .sess-card.locked { opacity: .35; cursor: not-allowed; pointer-events: none; }
 
-/* ── Module card ── */
 .module-card { padding: 20px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--border); cursor: pointer; transition: all .2s; position: relative; overflow: hidden; }
 .module-card:hover { border-color: var(--border2); transform: translateY(-2px); box-shadow: 0 12px 40px rgba(0,0,0,.4); }
 .module-card .card-glow { position: absolute; top: -60px; right: -60px; width: 180px; height: 180px; border-radius: 50%; pointer-events: none; opacity: .35; filter: blur(50px); }
 
-/* ── Animations ── */
 @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes scaleIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
 @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes timerW { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @keyframes pop { 0% { transform: scale(0); opacity: 0; } 60% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
+@keyframes finalPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(251,191,36,0.3); } 50% { box-shadow: 0 0 0 8px rgba(251,191,36,0); } }
 
 .au { animation: fadeUp .35s cubic-bezier(.4,0,.2,1) both; }
 .as { animation: scaleIn .3s cubic-bezier(.4,0,.2,1) both; }
 .d1 { animation-delay: .04s; } .d2 { animation-delay: .08s; } .d3 { animation-delay: .12s; } .d4 { animation-delay: .16s; } .d5 { animation-delay: .2s; }
 .timer-w { animation: timerW .7s ease-in-out infinite; }
 .do-shake { animation: shake .4s ease; }
+.final-pulse { animation: finalPulse 2s ease-in-out infinite; }
 
-/* ── Level bar ── */
 .level-bar { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 99px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.2); font-size: 11px; font-weight: 600; color: #fbbf24; }
 
 @media(max-width:900px) { .sidebar { display: none; } .page { padding: 18px; } }
@@ -757,7 +771,257 @@ const Ic = {
   logout:  (c="currentColor",s=13)=><svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
   xmark:   (c="currentColor",s=14)=><svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
   chevron: (d="down",c="currentColor",s=12)=><svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points={d==="down"?"6 9 12 15 18 9":"6 15 12 9 18 15"}/></svg>,
+  medal:   (c="currentColor",s=16)=><svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="15" r="6"/><path d="M8.56 2.75c4.37 6.03 6.02 9.42 8.03 17.72m2.54-15.38c-3.72 4.35-8.94 5.66-16.88 5.85m19.5 1.9c-3.5-.93-6.63-.82-8.94 0-2.58.92-5.01 2.86-7.44 6.32"/></svg>,
 };
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   FINAL QUIZ VIEW — 20 questions, accepte toutes réponses sans blocage
+══════════════════════════════════════════════════════════════════════════════ */
+function FinalQuizView({ onBack, onComplete, userName }) {
+  const [qi, setQi] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [phase, setPhase] = useState("intro"); // intro | quiz | result
+  const total = FINAL_QUIZ_QUESTIONS.length; // 20
+
+  const score = FINAL_QUIZ_QUESTIONS.reduce((acc, q, i) => acc + (answers[i] === q.a ? 1 : 0), 0);
+  const pct = Math.round(score / total * 100);
+
+  const handlePick = (optIdx) => {
+    // Enregistre la réponse (bonne ou fausse, on accepte tout)
+    setAnswers(prev => ({ ...prev, [qi]: optIdx }));
+    // Passe à la question suivante après 600ms (feedback visuel rapide)
+    setTimeout(() => {
+      if (qi < total - 1) {
+        setQi(q => q + 1);
+      } else {
+        setPhase("result");
+      }
+    }, 600);
+  };
+
+  const restart = () => { setQi(0); setAnswers({}); setPhase("intro"); };
+
+  // ─── INTRO ───
+  if (phase === "intro") return (
+    <div className="as" style={{ maxWidth: 600, margin: "0 auto" }}>
+      <div className="card" style={{ padding: "36px 32px", borderColor: "rgba(251,191,36,0.25)", background: "linear-gradient(135deg,rgba(251,191,36,0.04),transparent)", textAlign: "center" }}>
+        <div style={{ fontSize: 56, marginBottom: 16 }}>🏆</div>
+        <div className="serif" style={{ fontSize: 28, color: "var(--text)", marginBottom: 8, fontStyle: "italic" }}>Quiz Final — Niveau Débutant</div>
+        <p style={{ fontSize: 14, color: "var(--text3)", marginBottom: 24, lineHeight: 1.65 }}>
+          Ce quiz final couvre l'ensemble des 6 modules du niveau Débutant.<br/>
+          <strong style={{ color: "var(--text2)" }}>20 questions</strong> · Pas de chronomètre · Toutes les réponses sont acceptées
+        </p>
+
+        {/* Modules couverts */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 28, textAlign: "left" }}>
+          {PARCOURS.map(p => (
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 8, background: p.accentDim, border: `1px solid ${p.accentBorder}` }}>
+              <span style={{ fontSize: 18 }}>{p.emoji}</span>
+              <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text2)" }}>{p.title}</span>
+              <span className="mono" style={{ marginLeft: "auto", fontSize: 11, color: p.accent }}>~3–4 q</span>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+          <button className="btn btn-primary btn-lg" onClick={() => setPhase("quiz")} style={{ minWidth: 200 }}>
+            {Ic.arrow()} Commencer le quiz final
+          </button>
+          <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ─── RESULT ───
+  if (phase === "result") {
+    const grade = pct >= 90 ? { l: "Excellent", c: "#34d399", e: "🌟" }
+                : pct >= 70 ? { l: "Bien", c: "#22d3ee", e: "✅" }
+                : pct >= 50 ? { l: "Passable", c: "#fbbf24", e: "📘" }
+                : { l: "À retravailler", c: "#f87171", e: "💪" };
+
+    // Grouper les résultats par module
+    const byModule = {};
+    FINAL_QUIZ_QUESTIONS.forEach((q, i) => {
+      if (!byModule[q.module]) byModule[q.module] = { total: 0, correct: 0 };
+      byModule[q.module].total++;
+      if (answers[i] === q.a) byModule[q.module].correct++;
+    });
+
+    return (
+      <div className="as" style={{ maxWidth: 640, margin: "0 auto" }}>
+        <div className="card" style={{ padding: "32px 28px" }}>
+          {/* Header résultat */}
+          <div style={{ textAlign: "center", paddingBottom: 24, borderBottom: "1px solid var(--border)", marginBottom: 24 }}>
+            <div style={{ fontSize: 48, marginBottom: 10 }}>{grade.e}</div>
+            <div className="serif" style={{ fontSize: 26, color: grade.c, marginBottom: 6, fontStyle: "italic" }}>{grade.l}</div>
+            <div style={{ fontSize: 13, color: "var(--text3)" }}>
+              Quiz Final Niveau Débutant{userName ? ` — ${userName}` : ""}
+            </div>
+          </div>
+
+          {/* Score global */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 22 }}>
+            {[
+              { l: "Score", v: `${score}/${total}`, c: grade.c },
+              { l: "Réussite", v: `${pct}%`, c: grade.c },
+              { l: "Questions", v: total, c: "var(--text3)" },
+            ].map(({ l, v, c }) => (
+              <div key={l} style={{ padding: "14px 10px", borderRadius: 8, background: "rgba(255,255,255,.025)", border: "1px solid var(--border)", textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 22, color: c, marginBottom: 5, fontWeight: 500 }}>{v}</div>
+                <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>{l}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Résultats par module */}
+          <div style={{ marginBottom: 22 }}>
+            <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: 10 }}>Résultats par module</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+              {PARCOURS.map(p => {
+                const m = byModule[p.title] || { total: 0, correct: 0 };
+                const mpct = m.total > 0 ? Math.round(m.correct / m.total * 100) : 0;
+                return (
+                  <div key={p.id} style={{ padding: "10px 14px", borderRadius: 8, background: p.accentDim, border: `1px solid ${p.accentBorder}`, display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontSize: 16, flexShrink: 0 }}>{p.emoji}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text2)", marginBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.title}</div>
+                      <div className="prog prog-sm"><div className="prog-fill" style={{ width: `${mpct}%`, background: `linear-gradient(90deg,${p.accent},${p.accent}88)` }} /></div>
+                    </div>
+                    <div className="mono" style={{ fontSize: 12, color: p.accent, flexShrink: 0, fontWeight: 500 }}>{m.correct}/{m.total}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Détail Q/R */}
+          <div style={{ marginBottom: 24 }}>
+            <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: 10 }}>Détail des réponses</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 320, overflowY: "auto" }}>
+              {FINAL_QUIZ_QUESTIONS.map((q, i) => {
+                const ok = answers[i] === q.a;
+                return (
+                  <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 12px", borderRadius: 8, background: "rgba(255,255,255,.02)", border: `1px solid ${ok ? "rgba(52,211,153,.15)" : "rgba(248,113,113,.12)"}` }}>
+                    <div style={{ width: 20, height: 20, borderRadius: "50%", background: ok ? "rgba(52,211,153,.12)" : "rgba(248,113,113,.1)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
+                      {ok ? Ic.check("#34d399", 9) : <span style={{ color: "#f87171", fontSize: 9, fontWeight: 700 }}>✕</span>}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 11.5, color: "var(--text2)", lineHeight: 1.4, marginBottom: 2 }}>{i + 1}. {q.q}</div>
+                      <div style={{ fontSize: 11, color: ok ? "#34d399" : "#f87171" }}>
+                        {ok ? "✓ " : "✗ Votre rép. : "}{q.opts[answers[i] ?? 0]}
+                      </div>
+                      {!ok && <div style={{ fontSize: 11, color: "#34d399" }}>✓ Bonne rép. : {q.opts[q.a]}</div>}
+                    </div>
+                    <span style={{ fontSize: 9, color: "var(--text3)", flexShrink: 0, marginTop: 2 }}>{q.module.split(" ").slice(0,2).join(" ")}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 10 }}>
+            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete(score, pct)}>
+              {Ic.trophy("#060810")} Terminer le niveau
+            </button>
+            <button className="btn btn-ghost btn-lg" onClick={restart}>Recommencer</button>
+            <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── QUIZ ───
+  const q = FINAL_QUIZ_QUESTIONS[qi];
+  const answered = answers[qi] !== undefined;
+  const selectedAns = answers[qi];
+  const p = PARCOURS.find(p => p.title === q.module);
+
+  return (
+    <div className="au" style={{ maxWidth: 600, margin: "0 auto" }}>
+      <div className="card" style={{ padding: "24px", borderColor: p ? p.accentBorder : "var(--border)" }}>
+        {/* Header */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 14 }}>{p?.emoji}</span>
+              <span className="badge badge-outline" style={{ color: p?.accent || "var(--accent)", borderColor: p?.accentBorder || "var(--border2)", fontSize: 9 }}>{q.module}</span>
+              <span style={{ fontSize: 10, color: "var(--text3)" }}>Quiz Final · Débutant</span>
+            </div>
+            {/* Progress bar questions */}
+            <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+              {FINAL_QUIZ_QUESTIONS.map((_, i) => (
+                <div key={i} style={{
+                  height: 3, width: 22, borderRadius: 99,
+                  background: answers[i] !== undefined
+                    ? (answers[i] === FINAL_QUIZ_QUESTIONS[i].a ? "#34d399" : "#f87171")
+                    : i === qi ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.07)",
+                  transition: "all .3s"
+                }} />
+              ))}
+            </div>
+          </div>
+          <div className="mono" style={{ fontSize: 20, fontWeight: 300, color: p?.accent || "var(--accent)", marginLeft: 16, flexShrink: 0 }}>
+            {qi + 1}<span style={{ fontSize: 13, color: "var(--text3)" }}>/{total}</span>
+          </div>
+        </div>
+
+        <div className="sep" style={{ marginBottom: 18 }} />
+
+        <h3 style={{ fontSize: 15, fontWeight: 500, color: "var(--text)", lineHeight: 1.6, marginBottom: 18 }}>{q.q}</h3>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {q.opts.map((opt, i) => {
+            let cls = "qopt";
+            // Affiche le feedback UNIQUEMENT après sélection
+            if (answered) {
+              if (i === q.a) cls += " q-correct";
+              else if (i === selectedAns && i !== q.a) cls += " q-wrong";
+            }
+            return (
+              <button key={i} className={cls}
+                onClick={() => !answered && handlePick(i)}
+                disabled={answered}
+                style={{ borderRadius: 8, fontSize: 13 }}>
+                <span className="mono" style={{
+                  width: 24, height: 24, borderRadius: 5, flexShrink: 0,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 10, fontWeight: 500,
+                  background: "rgba(255,255,255,.06)", border: "1px solid var(--border2)", color: "var(--text3)"
+                }}>
+                  {["A","B","C","D"][i]}
+                </span>
+                {opt}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Info bas */}
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ fontSize: 11, color: "var(--text3)", display: "flex", alignItems: "center", gap: 5 }}>
+            {Ic.check("#34d399")} {Object.keys(answers).length} réponses enregistrées
+          </div>
+          {answered && qi < total - 1 && (
+            <button className="btn btn-subtle btn-xs" onClick={() => { setQi(q => q + 1); }}>
+              Question suivante {Ic.arrow()}
+            </button>
+          )}
+          {answered && qi === total - 1 && (
+            <button className="btn btn-primary btn-xs" onClick={() => setPhase("result")}>
+              Voir les résultats {Ic.arrow()}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div style={{ marginTop: 10, textAlign: "center" }}>
+        <button className="btn btn-subtle btn-xs" onClick={onBack}>Abandonner le quiz</button>
+      </div>
+    </div>
+  );
+}
 
 /* ══════════════════════════════════════════════════════════════════════════════
    PROFILE MODAL
@@ -769,7 +1033,6 @@ function ProfileModal({ user, onSave, onClose }) {
   return (
     <div className="modal-bg" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="as" style={{ width: "100%", maxWidth: 460, margin: "0 16px", background: "var(--surface)", border: "1px solid var(--border2)", borderRadius: 16, padding: "28px 30px" }}>
-        {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ width: 28, height: 28, borderRadius: 8, background: "rgba(34,211,238,0.12)", border: "1px solid rgba(34,211,238,0.2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -781,16 +1044,12 @@ function ProfileModal({ user, onSave, onClose }) {
             {Ic.xmark("var(--text2)")}
           </button>
         </div>
-
-        {/* Avatar */}
         <div style={{ textAlign: "center", marginBottom: 24 }}>
           <div style={{ width: 76, height: 76, borderRadius: "50%", background: "linear-gradient(135deg,var(--accent),var(--accent2))", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 8px", boxShadow: "0 0 24px rgba(34,211,238,0.2)" }}>
             {Ic.user("var(--bg)", 32)}
           </div>
           <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 500 }}>Avatar auto-généré</div>
         </div>
-
-        {/* Form */}
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div><label className="inp-label">Prénom</label><input className="inp" placeholder="Votre prénom" value={form.prenom} onChange={e => set("prenom", e.target.value)} /></div>
           <div><label className="inp-label">Nom</label><input className="inp" placeholder="Votre nom" value={form.nom} onChange={e => set("nom", e.target.value)} /></div>
@@ -798,7 +1057,6 @@ function ProfileModal({ user, onSave, onClose }) {
           <div><label className="inp-label">Âge</label><input className="inp" placeholder="Votre âge" value={form.age} onChange={e => set("age", e.target.value)} /></div>
           <div><label className="inp-label">Profession / Classe</label><input className="inp" placeholder="Ex: Développeur, Analyste SOC..." value={form.classe} onChange={e => set("classe", e.target.value)} /></div>
         </div>
-
         <div style={{ display: "flex", gap: 10, marginTop: 22 }}>
           <button className="btn btn-primary btn-lg" style={{ flex: 1, justifyContent: "center" }} onClick={() => onSave(form)}>
             {Ic.shield("var(--bg)", 14)} Sauvegarder
@@ -821,9 +1079,7 @@ function UserDropdown({ user, onEditProfile, onLogout }) {
     document.addEventListener("mousedown", fn);
     return () => document.removeEventListener("mousedown", fn);
   }, []);
-
   const displayName = user.prenom ? `${user.prenom} ${user.nom || ""}`.trim() : "Professionnel";
-
   return (
     <div style={{ position: "relative" }} ref={ref}>
       <button onClick={() => setOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 12px 5px 5px", borderRadius: 8, background: "var(--surface2)", border: "1px solid var(--border2)", cursor: "pointer", transition: "all .15s" }}
@@ -838,7 +1094,6 @@ function UserDropdown({ user, onEditProfile, onLogout }) {
         </div>
         {Ic.chevron("down", "var(--text3)", 11)}
       </button>
-
       {open && (
         <div className="drop-panel" style={{ right: 0, width: 210, padding: "6px 0" }}>
           <div style={{ padding: "12px 16px 10px", borderBottom: "1px solid var(--border)" }}>
@@ -867,7 +1122,7 @@ function UserDropdown({ user, onEditProfile, onLogout }) {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
-   NOTIFICATION BELL — glass morphism style
+   NOTIFICATION BELL
 ══════════════════════════════════════════════════════════════════════════════ */
 function NotifBell({ notifications, readIds, onMarkRead, onMarkAllRead }) {
   const [open, setOpen] = useState(false);
@@ -878,141 +1133,44 @@ function NotifBell({ notifications, readIds, onMarkRead, onMarkAllRead }) {
     document.addEventListener("mousedown", fn);
     return () => document.removeEventListener("mousedown", fn);
   }, []);
-
-  const iconBg = {
-    "🛡️": "rgba(34,211,238,0.15)", "⭐": "rgba(251,191,36,0.15)",
-    "🏅": "rgba(167,139,250,0.15)", "🔓": "rgba(52,211,153,0.15)",
-    "🏆": "rgba(249,115,22,0.15)",
-  };
-
+  const iconBg = { "🛡️": "rgba(34,211,238,0.15)", "⭐": "rgba(251,191,36,0.15)", "🏅": "rgba(167,139,250,0.15)", "🔓": "rgba(52,211,153,0.15)", "🏆": "rgba(249,115,22,0.15)" };
   return (
     <div style={{ position: "relative" }} ref={ref}>
-      {/* Bell button */}
-      <button onClick={() => setOpen(o => !o)} style={{
-        width: 36, height: 36, borderRadius: 8, cursor: "pointer",
-        background: unread ? "rgba(251,191,36,0.08)" : "rgba(255,255,255,0.04)",
-        border: `1px solid ${unread ? "rgba(251,191,36,0.28)" : "rgba(255,255,255,0.10)"}`,
-        backdropFilter: "blur(8px)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        position: "relative", transition: "all .15s",
-      }}>
+      <button onClick={() => setOpen(o => !o)} style={{ width: 36, height: 36, borderRadius: 8, cursor: "pointer", background: unread ? "rgba(251,191,36,0.08)" : "rgba(255,255,255,0.04)", border: `1px solid ${unread ? "rgba(251,191,36,0.28)" : "rgba(255,255,255,0.10)"}`, backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", transition: "all .15s" }}>
         {Ic.bell(unread ? "#fbbf24" : "var(--text2)")}
-        {unread > 0 && (
-          <span style={{
-            position: "absolute", top: -5, right: -5,
-            minWidth: 17, height: 17, borderRadius: 99,
-            background: "linear-gradient(135deg,#ef4444,#f87171)",
-            fontSize: 9, fontWeight: 700, color: "#fff",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            border: "1.5px solid var(--bg)", padding: "0 3px",
-            boxShadow: "0 2px 8px rgba(239,68,68,0.4)",
-          }}>{unread}</span>
-        )}
+        {unread > 0 && <span style={{ position: "absolute", top: -5, right: -5, minWidth: 17, height: 17, borderRadius: 99, background: "linear-gradient(135deg,#ef4444,#f87171)", fontSize: 9, fontWeight: 700, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", border: "1.5px solid var(--bg)", padding: "0 3px", boxShadow: "0 2px 8px rgba(239,68,68,0.4)" }}>{unread}</span>}
       </button>
-
-      {/* Panel */}
       {open && (
-        <div style={{
-          position: "absolute", top: "calc(100% + 10px)", right: 0, width: 340,
-          background: "rgba(12,15,26,0.95)", backdropFilter: "blur(20px)",
-          border: "1px solid rgba(255,255,255,0.10)",
-          borderRadius: 16, overflow: "hidden",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(34,211,238,0.05)",
-          animation: "slideDown .18s ease", zIndex: 9999,
-        }}>
-          {/* Header */}
-          <div style={{
-            padding: "14px 18px 12px",
-            borderBottom: "1px solid rgba(255,255,255,0.07)",
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            background: "linear-gradient(135deg,rgba(34,211,238,0.04),transparent)",
-          }}>
+        <div style={{ position: "absolute", top: "calc(100% + 10px)", right: 0, width: 340, background: "rgba(12,15,26,0.95)", backdropFilter: "blur(20px)", border: "1px solid rgba(255,255,255,0.10)", borderRadius: 16, overflow: "hidden", boxShadow: "0 20px 60px rgba(0,0,0,0.6)", animation: "slideDown .18s ease", zIndex: 9999 }}>
+          <div style={{ padding: "14px 18px 12px", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "linear-gradient(135deg,rgba(34,211,238,0.04),transparent)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ width: 26, height: 26, borderRadius: 7, background: "rgba(251,191,36,0.12)", border: "1px solid rgba(251,191,36,0.2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                {Ic.bell("#fbbf24", 13)}
-              </div>
+              <div style={{ width: 26, height: 26, borderRadius: 7, background: "rgba(251,191,36,0.12)", border: "1px solid rgba(251,191,36,0.2)", display: "flex", alignItems: "center", justifyContent: "center" }}>{Ic.bell("#fbbf24", 13)}</div>
               <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--text)" }}>Notifications</span>
-              {unread > 0 && (
-                <span style={{ padding: "1px 7px", borderRadius: 99, background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.25)", fontSize: 10, fontWeight: 700, color: "#f87171" }}>
-                  {unread} nouveau{unread > 1 ? "x" : ""}
-                </span>
-              )}
+              {unread > 0 && <span style={{ padding: "1px 7px", borderRadius: 99, background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.25)", fontSize: 10, fontWeight: 700, color: "#f87171" }}>{unread} nouveau{unread > 1 ? "x" : ""}</span>}
             </div>
-            {unread > 0 && (
-              <button onClick={onMarkAllRead} style={{
-                background: "rgba(34,211,238,0.08)", border: "1px solid rgba(34,211,238,0.18)",
-                borderRadius: 7, padding: "4px 10px", fontSize: 11, fontWeight: 600,
-                color: "var(--accent)", cursor: "pointer", transition: "all .14s",
-              }}
-                onMouseEnter={e => e.currentTarget.style.background = "rgba(34,211,238,0.14)"}
-                onMouseLeave={e => e.currentTarget.style.background = "rgba(34,211,238,0.08)"}
-              >Tout lire</button>
-            )}
+            {unread > 0 && <button onClick={onMarkAllRead} style={{ background: "rgba(34,211,238,0.08)", border: "1px solid rgba(34,211,238,0.18)", borderRadius: 7, padding: "4px 10px", fontSize: 11, fontWeight: 600, color: "var(--accent)", cursor: "pointer" }}>Tout lire</button>}
           </div>
-
-          {/* List */}
           <div style={{ maxHeight: 320, overflowY: "auto" }}>
-            {notifications.length === 0 ? (
-              <div style={{ padding: "32px 20px", textAlign: "center" }}>
-                <div style={{ fontSize: 32, marginBottom: 10, opacity: .5 }}>🔔</div>
-                <div style={{ fontSize: 13, color: "var(--text3)" }}>Aucune notification</div>
-              </div>
-            ) : notifications.map((n, idx) => {
-              const isR = readIds.has(n.id);
-              const bg = iconBg[n.icon] || "rgba(255,255,255,0.06)";
-              return (
-                <div key={n.id} onClick={() => onMarkRead(n.id)}
-                  style={{
-                    display: "flex", gap: 12, alignItems: "flex-start",
-                    padding: "12px 18px",
-                    borderBottom: idx < notifications.length - 1 ? "1px solid rgba(255,255,255,0.05)" : "none",
-                    cursor: "pointer",
-                    background: isR ? "transparent" : "rgba(34,211,238,0.025)",
-                    transition: "background .14s",
-                    position: "relative",
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.04)"}
-                  onMouseLeave={e => e.currentTarget.style.background = isR ? "transparent" : "rgba(34,211,238,0.025)"}
-                >
-                  {/* Icon bubble */}
-                  <div style={{
-                    width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-                    background: bg, border: "1px solid rgba(255,255,255,0.08)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: 16, backdropFilter: "blur(4px)",
-                  }}>{n.icon}</div>
-
-                  {/* Content */}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: isR ? 400 : 600, color: isR ? "var(--text2)" : "var(--text)", marginBottom: 3, lineHeight: 1.35 }}>{n.title}</div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <div style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--text3)", opacity: .5 }} />
-                      <span style={{ fontSize: 11, color: "var(--text3)" }}>{n.time}</span>
+            {notifications.length === 0
+              ? <div style={{ padding: "32px 20px", textAlign: "center" }}><div style={{ fontSize: 32, marginBottom: 10, opacity: .5 }}>🔔</div><div style={{ fontSize: 13, color: "var(--text3)" }}>Aucune notification</div></div>
+              : notifications.map((n, idx) => {
+                const isR = readIds.has(n.id);
+                return (
+                  <div key={n.id} onClick={() => onMarkRead(n.id)} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: "12px 18px", borderBottom: idx < notifications.length - 1 ? "1px solid rgba(255,255,255,0.05)" : "none", cursor: "pointer", background: isR ? "transparent" : "rgba(34,211,238,0.025)", transition: "background .14s" }}
+                    onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.04)"}
+                    onMouseLeave={e => e.currentTarget.style.background = isR ? "transparent" : "rgba(34,211,238,0.025)"}>
+                    <div style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, background: iconBg[n.icon] || "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>{n.icon}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: isR ? 400 : 600, color: isR ? "var(--text2)" : "var(--text)", marginBottom: 3, lineHeight: 1.35 }}>{n.title}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--text3)", opacity: .5 }} /><span style={{ fontSize: 11, color: "var(--text3)" }}>{n.time}</span></div>
                     </div>
+                    {!isR && <div style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, marginTop: 5, background: "var(--accent)", boxShadow: "0 0 6px rgba(34,211,238,0.5)" }} />}
                   </div>
-
-                  {/* Unread dot */}
-                  {!isR && (
-                    <div style={{
-                      width: 8, height: 8, borderRadius: "50%", flexShrink: 0, marginTop: 5,
-                      background: "var(--accent)", boxShadow: "0 0 6px rgba(34,211,238,0.5)",
-                    }} />
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
-
-          {/* Footer */}
-          <div style={{
-            padding: "10px 18px",
-            borderTop: "1px solid rgba(255,255,255,0.07)",
-            background: "rgba(255,255,255,0.015)",
-            display: "flex", alignItems: "center", justifyContent: "center",
-          }}>
-            <span style={{ fontSize: 11, color: "var(--text3)", fontWeight: 500 }}>
-              {notifications.length} notification{notifications.length > 1 ? "s" : ""} · Sécurité SafeCyber
-            </span>
+          <div style={{ padding: "10px 18px", borderTop: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.015)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <span style={{ fontSize: 11, color: "var(--text3)", fontWeight: 500 }}>{notifications.length} notification{notifications.length > 1 ? "s" : ""} · SafeCyber</span>
           </div>
         </div>
       )}
@@ -1032,11 +1190,9 @@ function MiniQuiz({ quiz, accent, onComplete }) {
   const score = quiz.reduce((a, q, i) => a + (answers[i] === q.a ? 1 : 0), 0);
   const pct = Math.round(score / total * 100);
   const passed = pct >= 50;
-
   const next = () => { if (qi < total - 1) { setQi(q => q + 1); setSel(null); } else setPhase("result"); };
   const pick = i => { if (sel !== null) return; setSel(i); setAnswers(p => ({ ...p, [qi]: i })); setTimeout(next, 900); };
   const q = quiz[qi];
-
   if (phase === "result") return (
     <div style={{ padding: "16px", background: passed ? "rgba(52,211,153,.05)" : "rgba(248,113,113,.05)", border: `1px solid ${passed ? "rgba(52,211,153,.2)" : "rgba(248,113,113,.18)"}`, borderRadius: 10, textAlign: "center" }}>
       <div style={{ fontSize: 24, marginBottom: 6 }}>{passed ? "✅" : "📘"}</div>
@@ -1048,7 +1204,6 @@ function MiniQuiz({ quiz, accent, onComplete }) {
       }
     </div>
   );
-
   return (
     <div style={{ padding: "16px", background: "rgba(255,255,255,.02)", border: "1px solid var(--border)", borderRadius: 10 }}>
       <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: 10 }}>Mini Quiz — Q{qi + 1}/{total}</div>
@@ -1075,7 +1230,7 @@ function MiniQuiz({ quiz, accent, onComplete }) {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
-   SESSION QUIZ (évaluation finale)
+   SESSION QUIZ (évaluation finale de session)
 ══════════════════════════════════════════════════════════════════════════════ */
 function SessionQuizView({ session, parcours, onComplete, onBack }) {
   const allQ = session.cours.flatMap(c => c.quiz);
@@ -1090,21 +1245,17 @@ function SessionQuizView({ session, parcours, onComplete, onBack }) {
   const score = allQ.reduce((a, q, i) => a + (answers[i] === q.a ? 1 : 0), 0);
   const pct = Math.round(score / total * 100);
   const passed = pct >= 60;
-
   const end = useCallback(() => { clearInterval(ref.current); setPhase("result"); }, []);
   const next = useCallback(() => { if (qi < total - 1) { setQi(q => q + 1); setSel(null); setT(QT); } else end(); }, [qi, total, end]);
-
   useEffect(() => {
     if (phase !== "quiz") return;
     ref.current = setInterval(() => setT(v => { if (v <= 1) { clearInterval(ref.current); next(); return QT; } return v - 1; }), 1000);
     return () => clearInterval(ref.current);
   }, [phase, next, qi]);
-
   const pick = i => { if (sel !== null) return; setSel(i); setAnswers(p => ({ ...p, [qi]: i })); setTimeout(next, 900); };
   const q = allQ[qi];
   const danger = t <= 15, warn = t <= 30 && !danger;
   const R = 20, C = 2 * Math.PI * R;
-
   if (phase === "result") return (
     <div className="as" style={{ maxWidth: 540, margin: "0 auto" }}>
       <div className="card" style={{ padding: "32px 28px" }}>
@@ -1114,9 +1265,7 @@ function SessionQuizView({ session, parcours, onComplete, onBack }) {
           <div style={{ fontSize: 12, color: "var(--text3)" }}>{passed ? "Vous pouvez accéder à la session suivante" : "Seuil requis : 60% minimum"}</div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 20 }}>
-          {[{ l: "Score", v: `${score}/${total}`, c: parcours.accent },
-            { l: "Réussite", v: `${pct}%`, c: passed ? "#34d399" : "#fbbf24" },
-            { l: "Seuil", v: "60%", c: "var(--text3)" }].map(({ l, v, c }) => (
+          {[{ l: "Score", v: `${score}/${total}`, c: parcours.accent }, { l: "Réussite", v: `${pct}%`, c: passed ? "#34d399" : "#fbbf24" }, { l: "Seuil", v: "60%", c: "var(--text3)" }].map(({ l, v, c }) => (
             <div key={l} style={{ padding: "14px 10px", borderRadius: 8, background: "rgba(255,255,255,.025)", border: "1px solid var(--border)", textAlign: "center" }}>
               <div className="mono" style={{ fontSize: 20, color: c, marginBottom: 5, fontWeight: 500 }}>{v}</div>
               <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>{l}</div>
@@ -1146,7 +1295,6 @@ function SessionQuizView({ session, parcours, onComplete, onBack }) {
       </div>
     </div>
   );
-
   return (
     <div className="au" style={{ maxWidth: 540, margin: "0 auto" }}>
       <div className="card" style={{ padding: "24px" }}>
@@ -1196,13 +1344,10 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
   const cours = session.cours[activeIdx];
   const allRead = session.cours.every(c => completedCours.has(c.id));
   const readCount = session.cours.filter(c => completedCours.has(c.id)).length;
-
   const selectCours = (idx) => { setActiveIdx(idx); setShowMiniQuiz(false); onMarkCours(session.cours[idx].id); };
   const handleMiniQuizComplete = () => { onMarkCoursQuiz(cours.id); setShowMiniQuiz(false); };
-
   return (
     <div className="au" style={{ maxWidth: 980, margin: "0 auto" }}>
-      {/* Breadcrumb */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 22, fontSize: 12, color: "var(--text3)" }}>
         <button className="btn btn-subtle btn-xs" onClick={onBack} style={{ gap: 5 }}>{Ic.back()} Dashboard</button>
         <span style={{ opacity: .4 }}>/</span>
@@ -1210,11 +1355,8 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
         <span style={{ opacity: .4 }}>/</span>
         <span style={{ color: "var(--text2)", fontWeight: 500 }}>{session.title}</span>
       </div>
-
       <div style={{ display: "grid", gridTemplateColumns: "256px 1fr", gap: 12, alignItems: "start" }}>
-        {/* LEFT */}
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {/* Session info */}
           <div className="card" style={{ padding: "16px", borderColor: parcours.accentBorder, position: "relative", overflow: "hidden" }}>
             <div style={{ position: "absolute", top: 0, right: 0, width: 100, height: 100, borderRadius: "50%", background: `radial-gradient(circle,${parcours.accentDim},transparent 70%)`, transform: "translate(30px,-30px)", pointerEvents: "none" }} />
             <div style={{ position: "relative" }}>
@@ -1230,8 +1372,6 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
               <div style={{ fontSize: 10.5, color: "var(--text3)", marginTop: 5 }}>{readCount}/{session.cours.length} cours consultés</div>
             </div>
           </div>
-
-          {/* Cours list */}
           <div className="card" style={{ padding: "10px 8px" }}>
             <div style={{ fontSize: 9.5, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".08em", padding: "0 6px", marginBottom: 7 }}>Contenus</div>
             {session.cours.map((c, idx) => {
@@ -1254,18 +1394,13 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
               );
             })}
           </div>
-
-          {/* Quiz CTA */}
           {allRead
             ? <button className="btn btn-primary" style={{ justifyContent: "center", borderRadius: 10, fontSize: 13 }} onClick={onSessionQuiz}>Évaluation finale {Ic.arrow()}</button>
             : <div style={{ padding: "10px 12px", borderRadius: 10, background: "rgba(255,255,255,.025)", border: "1px solid var(--border)", fontSize: 11.5, color: "var(--text3)", textAlign: "center" }}>{Ic.lock("var(--text3)", 11)} Consultez tous les cours pour débloquer</div>
           }
         </div>
-
-        {/* RIGHT */}
         <div>
           <div className="card" style={{ overflow: "hidden" }}>
-            {/* Header */}
             <div style={{ padding: "18px 22px 14px", borderBottom: "1px solid var(--border)", background: `linear-gradient(135deg,${parcours.accentDim},transparent)`, position: "relative", overflow: "hidden" }}>
               <div style={{ position: "absolute", top: 0, right: 0, width: 160, height: 160, borderRadius: "50%", background: `radial-gradient(circle,${parcours.accentDim},transparent 70%)`, transform: "translate(60px,-60px)", pointerEvents: "none" }} />
               <div style={{ position: "relative" }}>
@@ -1286,9 +1421,7 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
                 </div>
               </div>
             </div>
-
             <div style={{ padding: "22px" }}>
-              {/* Content */}
               {cours.type === "video" ? (
                 <div style={{ marginBottom: 16 }}>
                   <div className="vid-wrap" style={{ marginBottom: 14 }}>
@@ -1304,9 +1437,7 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
                   {cours.content.map((block, i) => (
                     <div key={i} className={`cp au d${i + 1}`}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <div className="cp-num" style={{ background: parcours.accentDim, border: `1px solid ${parcours.accentBorder}`, color: parcours.accent }}>
-                          {String(i + 1).padStart(2, "0")}
-                        </div>
+                        <div className="cp-num" style={{ background: parcours.accentDim, border: `1px solid ${parcours.accentBorder}`, color: parcours.accent }}>{String(i + 1).padStart(2, "0")}</div>
                         <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{block.heading}</span>
                       </div>
                       <p style={{ fontSize: 13, color: "var(--text2)", lineHeight: 1.7, paddingLeft: 32 }}>{block.detail || block.body}</p>
@@ -1314,8 +1445,6 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
                   ))}
                 </div>
               )}
-
-              {/* Mark seen */}
               {!completedCours.has(cours.id) && (
                 <div style={{ marginBottom: 14 }}>
                   <button className="btn btn-xs" style={{ background: parcours.accentDim, color: parcours.accent, border: `1px solid ${parcours.accentBorder}` }} onClick={() => onMarkCours(cours.id)}>
@@ -1323,10 +1452,8 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
                   </button>
                 </div>
               )}
-
-              {/* Mini quiz */}
               {completedCours.has(cours.id) && !coursQuizDone.has(cours.id) && !showMiniQuiz && (
-                <div style={{ padding: "12px 14px", borderRadius: 9, background: "rgba(255,255,255,.02)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 0 }}>
+                <div style={{ padding: "12px 14px", borderRadius: 9, background: "rgba(255,255,255,.02)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)", marginBottom: 2 }}>Quiz de vérification</div>
                     <div style={{ fontSize: 11.5, color: "var(--text3)" }}>{cours.quiz.length} questions — validez votre compréhension</div>
@@ -1340,13 +1467,9 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
                   {Ic.check("#34d399")} <div style={{ fontSize: 13, fontWeight: 500, color: "#34d399" }}>Quiz de cours validé</div>
                 </div>
               )}
-
-              {/* Nav bottom */}
               <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ fontSize: 11.5, color: "var(--text3)" }}>Contenu {activeIdx + 1} / {session.cours.length}</span>
-                {activeIdx < session.cours.length - 1 && (
-                  <button className="btn btn-subtle btn-xs" onClick={() => selectCours(activeIdx + 1)}>Suivant {Ic.arrow()}</button>
-                )}
+                {activeIdx < session.cours.length - 1 && <button className="btn btn-subtle btn-xs" onClick={() => selectCours(activeIdx + 1)}>Suivant {Ic.arrow()}</button>}
               </div>
             </div>
           </div>
@@ -1368,6 +1491,8 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
   const [completedSessions, setCompletedSessions] = useState(new Set());
   const [completedCours, setCompletedCours] = useState(new Set());
   const [coursQuizDone, setCoursQuizDone] = useState(new Set());
+  const [finalQuizDone, setFinalQuizDone] = useState(false);
+  const [finalQuizScore, setFinalQuizScore] = useState(null);
   const [view, setView] = useState({ s: "dash", pIdx: null, sessionId: null });
   const [readNotifIds, setReadNotifIds] = useState(new Set());
   const [expandedParcours, setExpandedParcours] = useState(new Set([0]));
@@ -1375,8 +1500,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
   const [activeNav, setActiveNav] = useState("dash");
 
   const completedCoursCount = [...completedCours].length;
-  const earnedBadgesCount = [1,2,3,5,7,TOTAL_SESSIONS].filter(t => completedSessions.size >= t).length;
-  const xp = completedSessions.size * 30 + [...coursQuizDone].length * 5;
+  const xp = completedSessions.size * 30 + [...coursQuizDone].length * 5 + (finalQuizDone ? 150 : 0);
   const pct = Math.round(completedSessions.size / TOTAL_SESSIONS * 100);
 
   const isSessionUnlocked = useCallback((pIdx, sIdx) => {
@@ -1385,6 +1509,8 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
     return completedSessions.has(PARCOURS[pIdx].sessions[sIdx - 1].id);
   }, [completedSessions]);
 
+  const allSessionsDone = completedSessions.size === TOTAL_SESSIONS;
+
   const notifications = useMemo(() => {
     const all = [
       { id: "n0", icon: "🛡️", title: `Bienvenue${user.prenom ? ", " + user.prenom : ""} sur SafeCyber !`, time: "Maintenant", cond: true },
@@ -1392,9 +1518,10 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
       { id: "n2", icon: "🏅", title: "Badge débloqué — Félicitations !", time: "Il y a 2 min", cond: completedSessions.size >= 1 },
       { id: "n3", icon: "🔓", title: "Nouvelle session disponible", time: "Il y a 5 min", cond: completedSessions.size >= 1 },
       { id: "n4", icon: "🏆", title: "Mi-parcours atteint — Continuez !", time: "Il y a 10 min", cond: completedSessions.size >= Math.ceil(TOTAL_SESSIONS / 2) },
+      { id: "n5", icon: "🎯", title: "Quiz Final débloqué — Testez vos connaissances !", time: "Il y a 1 min", cond: allSessionsDone && !finalQuizDone },
     ];
     return all.filter(n => n.cond);
-  }, [completedSessions.size]);
+  }, [completedSessions.size, allSessionsDone, finalQuizDone]);
 
   const go = (s, pIdx = null, sessionId = null) => setView({ s, pIdx, sessionId });
   const currentP = view.pIdx !== null ? PARCOURS[view.pIdx] : null;
@@ -1403,6 +1530,12 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
   const markCours = id => setCompletedCours(p => { const n = new Set(p); n.add(id); return n; });
   const markCoursQuiz = id => setCoursQuizDone(p => { const n = new Set(p); n.add(id); return n; });
   const toggleExpand = id => setExpandedParcours(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
+
+  const handleFinalQuizComplete = (score, pct) => {
+    setFinalQuizDone(true);
+    setFinalQuizScore({ score, pct });
+    go("dash");
+  };
 
   const nextSession = useMemo(() => {
     for (let pIdx = 0; pIdx < PARCOURS.length; pIdx++)
@@ -1427,14 +1560,11 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
   return (
     <>
       <style>{S}</style>
-
       {showProfile && <ProfileModal user={user} onSave={u => { saveUser(u); setShowProfile(false); }} onClose={() => setShowProfile(false)} />}
 
       <div className="app">
-
         {/* ═══ SIDEBAR ═══ */}
         <nav className="sidebar">
-          {/* Logo */}
           <div style={{ padding: "18px 16px", borderBottom: "1px solid var(--border)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div className="logo-mark">{Ic.shield()}</div>
@@ -1446,18 +1576,29 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
           </div>
 
           <div style={{ flex: 1, overflowY: "auto", padding: "6px 0" }}>
-            {/* Nav */}
             <div className="nav-section-label">Général</div>
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-              <div key={id} className={`nav-link ${activeNav === id ? "active" : ""}`}
-                onClick={() => { setActiveNav(id); go("dash"); }}>
+              <div key={id} className={`nav-link ${activeNav === id ? "active" : ""}`} onClick={() => { setActiveNav(id); go("dash"); }}>
                 {Icon(activeNav === id ? "var(--accent)" : "currentColor")} {label}
               </div>
             ))}
 
+            {/* ─── Quiz Final entrée sidebar ─── */}
+            {allSessionsDone && (
+              <div className={`nav-link ${view.s === "finalquiz" ? "active" : ""}`}
+                style={{ background: finalQuizDone ? "rgba(52,211,153,0.08)" : "rgba(251,191,36,0.08)", borderLeft: `3px solid ${finalQuizDone ? "#34d399" : "#fbbf24"}`, marginLeft: 8, paddingLeft: 11 }}
+                onClick={() => go("finalquiz")}>
+                <span style={{ fontSize: 14 }}>🏆</span>
+                <span style={{ fontSize: 12.5, color: finalQuizDone ? "#34d399" : "#fbbf24", fontWeight: 600 }}>Quiz Final</span>
+                {finalQuizDone
+                  ? <span className="mono" style={{ marginLeft: "auto", fontSize: 10, color: "#34d399" }}>{finalQuizScore?.pct}%</span>
+                  : <span style={{ marginLeft: "auto", width: 7, height: 7, borderRadius: "50%", background: "#fbbf24", boxShadow: "0 0 6px rgba(251,191,36,0.6)" }} />
+                }
+              </div>
+            )}
+
             <div className="sep" style={{ margin: "10px 14px" }} />
 
-            {/* Parcours */}
             <div className="nav-section-label">Parcours</div>
             {PARCOURS.map((p, pIdx) => {
               const pUnlocked = pIdx === 0 || PARCOURS[pIdx - 1].sessions.some(s => completedSessions.has(s.id));
@@ -1490,7 +1631,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
             })}
           </div>
 
-          {/* ─── Navigation niveaux ─── */}
+          {/* Niveaux */}
           <div style={{ padding: "8px 8px 0" }}>
             <div className="nav-section-label" style={{ padding: "0 6px", marginBottom: 6 }}>Mes niveaux</div>
             {[
@@ -1499,7 +1640,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
               { label: "Expert", emoji: "🔥", route: "/DashboardProExpert", color: "#f87171" },
             ].map(({ label, emoji, route, color }) => {
               const isCur = !route;
-              const isLocked = label !== "Débutant" && completedSessions.size < TOTAL_SESSIONS;
+              const isLocked = label !== "Débutant" && !(allSessionsDone && finalQuizDone);
               return (
                 <div key={label}
                   onClick={() => { if (!isCur && !isLocked && onNavigate) onNavigate(route); }}
@@ -1517,20 +1658,15 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
           </div>
           <div className="sep" style={{ margin: "8px 14px" }} />
 
-          {/* Profile bottom */}
           <div style={{ padding: "12px 14px", borderTop: "1px solid var(--border)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "9px 10px", borderRadius: 9, background: "rgba(255,255,255,.04)", cursor: "pointer", transition: "background .15s" }}
               onClick={() => setShowProfile(true)}
               onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,.07)"}
               onMouseLeave={e => e.currentTarget.style.background = "rgba(255,255,255,.04)"}>
-              <div style={{ width: 30, height: 30, borderRadius: "50%", background: "linear-gradient(135deg,var(--accent),var(--accent2))", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 11, fontWeight: 700, color: "var(--bg)", letterSpacing: ".03em" }}>
-                {userInitials}
-              </div>
+              <div style={{ width: 30, height: 30, borderRadius: "50%", background: "linear-gradient(135deg,var(--accent),var(--accent2))", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 11, fontWeight: 700, color: "var(--bg)", letterSpacing: ".03em" }}>{userInitials}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayName}</div>
-                <div style={{ fontSize: 10, color: "var(--text3)", display: "flex", alignItems: "center", gap: 4 }}>
-                  {Ic.star("#fbbf24")} <span style={{ color: "#fbbf24", fontWeight: 500 }}>{xp}</span> XP
-                </div>
+                <div style={{ fontSize: 10, color: "var(--text3)", display: "flex", alignItems: "center", gap: 4 }}>{Ic.star("#fbbf24")} <span style={{ color: "#fbbf24", fontWeight: 500 }}>{xp}</span> XP</div>
               </div>
               {Ic.edit("var(--text3)", 12)}
             </div>
@@ -1539,7 +1675,6 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
 
         {/* ═══ CONTENT ═══ */}
         <div className="content-area">
-          {/* Topbar */}
           <header className="topbar">
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {view.s !== "dash" && <button className="btn btn-subtle btn-xs" style={{ marginRight: 4 }} onClick={() => go("dash")}>{Ic.back()}</button>}
@@ -1548,30 +1683,19 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                   {view.s === "dash" && "Tableau de bord — Niveau Débutant"}
                   {view.s === "session" && currentS?.title}
                   {view.s === "sessquiz" && `Évaluation — ${currentS?.title}`}
+                  {view.s === "finalquiz" && "🏆 Quiz Final — Niveau Débutant"}
                 </span>
                 {view.s === "dash" && <span style={{ fontSize: 12, color: "var(--text3)", marginLeft: 10 }}>{completedSessions.size}/{TOTAL_SESSIONS} sessions complétées</span>}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {/* Progression pill */}
               <div style={{ padding: "5px 12px", borderRadius: 6, background: "rgba(34,211,238,.07)", border: "1px solid rgba(34,211,238,.14)", fontSize: 12, fontWeight: 600, color: "var(--accent)" }}>{pct}%</div>
-              {/* XP pill */}
-              <div style={{ padding: "5px 12px", borderRadius: 6, background: "rgba(251,191,36,.06)", border: "1px solid rgba(251,191,36,.14)", fontSize: 12, fontWeight: 600, color: "#fbbf24", display: "flex", alignItems: "center", gap: 5 }}>
-                {Ic.star("#fbbf24")} {xp} XP
-              </div>
-              {/* Notif bell */}
-              <NotifBell
-                notifications={notifications}
-                readIds={readNotifIds}
-                onMarkRead={id => setReadNotifIds(s => new Set([...s, id]))}
-                onMarkAllRead={() => setReadNotifIds(new Set(notifications.map(n => n.id)))}
-              />
-              {/* User dropdown */}
+              <div style={{ padding: "5px 12px", borderRadius: 6, background: "rgba(251,191,36,.06)", border: "1px solid rgba(251,191,36,.14)", fontSize: 12, fontWeight: 600, color: "#fbbf24", display: "flex", alignItems: "center", gap: 5 }}>{Ic.star("#fbbf24")} {xp} XP</div>
+              <NotifBell notifications={notifications} readIds={readNotifIds} onMarkRead={id => setReadNotifIds(s => new Set([...s, id]))} onMarkAllRead={() => setReadNotifIds(new Set(notifications.map(n => n.id)))} />
               <UserDropdown user={user} onEditProfile={() => setShowProfile(true)} onLogout={() => { try { localStorage.removeItem("safecyber_user"); } catch {} if (onNavigate) onNavigate("/login"); else setUser({ prenom: "", nom: "", email: "", age: "", classe: "" }); }} />
             </div>
           </header>
 
-          {/* ═══ PAGE ═══ */}
           <main className="page">
 
             {/* ─── DASHBOARD ─── */}
@@ -1582,7 +1706,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                   {[
                     { l: "Sessions complétées", v: completedSessions.size, sub: `/ ${TOTAL_SESSIONS}`, c: "var(--accent)", d: "d1" },
                     { l: "Progression", v: `${pct}%`, sub: "du parcours", c: "var(--accent2)", d: "d2" },
-                    { l: "XP accumulés", v: xp, sub: `/ ${TOTAL_XP + TOTAL_COURS * 5} XP`, c: "#fbbf24", d: "d3" },
+                    { l: "XP accumulés", v: xp, sub: `total`, c: "#fbbf24", d: "d3" },
                     { l: "Cours consultés", v: completedCoursCount, sub: `/ ${TOTAL_COURS} cours`, c: "#34d399", d: "d4" },
                   ].map(({ l, v, sub, c, d }) => (
                     <div key={l} className={`card hoverable ${d}`} style={{ padding: "18px 20px" }}>
@@ -1619,11 +1743,18 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                         </div>
                       );
                     })}
+                    {/* Quiz final dans la track */}
+                    <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6, cursor: allSessionsDone ? "pointer" : "default", opacity: allSessionsDone ? 1 : .3 }} onClick={() => allSessionsDone && go("finalquiz")}>
+                      <div className={allSessionsDone && !finalQuizDone ? "final-pulse" : ""} style={{ width: 32, height: 32, borderRadius: "50%", background: finalQuizDone ? "rgba(52,211,153,.1)" : allSessionsDone ? "rgba(251,191,36,.1)" : "rgba(255,255,255,.04)", border: `1.5px solid ${finalQuizDone ? "rgba(52,211,153,.4)" : allSessionsDone ? "rgba(251,191,36,.4)" : "var(--border)"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, transition: "all .35s" }}>
+                        {finalQuizDone ? Ic.check("#34d399", 11) : <span>🏆</span>}
+                      </div>
+                      <div style={{ fontSize: 9.5, color: finalQuizDone ? "#34d399" : allSessionsDone ? "#fbbf24" : "var(--text3)", fontWeight: allSessionsDone ? 600 : 400, textAlign: "center", maxWidth: 60 }}>Quiz Final</div>
+                    </div>
                   </div>
                 </div>
 
                 {/* Hero banner */}
-                {nextSession && (
+                {nextSession && !allSessionsDone && (
                   <div className="card au d3" style={{ padding: "18px 22px", marginBottom: 18, borderColor: "rgba(34,211,238,.12)", background: "rgba(34,211,238,.03)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>
@@ -1636,6 +1767,39 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                     <button className="btn btn-primary btn-sm" onClick={() => go("session", nextSession.pIdx, nextSession.sessionId)}>
                       {completedSessions.size === 0 ? "Démarrer" : "Continuer"} {Ic.arrow()}
                     </button>
+                  </div>
+                )}
+
+                {/* ─── QUIZ FINAL BANNER — affiché quand toutes sessions complétées ─── */}
+                {allSessionsDone && (
+                  <div className="card au d3" style={{ padding: "20px 24px", marginBottom: 18, borderColor: finalQuizDone ? "rgba(52,211,153,.25)" : "rgba(251,191,36,.28)", background: finalQuizDone ? "rgba(52,211,153,.03)" : "rgba(251,191,36,.04)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                      <div style={{ width: 48, height: 48, borderRadius: 12, background: finalQuizDone ? "rgba(52,211,153,.12)" : "rgba(251,191,36,.12)", border: `1px solid ${finalQuizDone ? "rgba(52,211,153,.3)" : "rgba(251,191,36,.3)"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>
+                        {finalQuizDone ? "✅" : "🏆"}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 700, color: finalQuizDone ? "#34d399" : "#fbbf24", marginBottom: 3 }}>
+                          {finalQuizDone ? `Quiz Final complété — ${finalQuizScore?.score}/20 (${finalQuizScore?.pct}%)` : "Quiz Final disponible !"}
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text3)" }}>
+                          {finalQuizDone
+                            ? "Niveau Débutant entièrement validé — Passez au niveau Intermédiaire"
+                            : "Toutes les sessions sont complétées — Testez l'ensemble de vos connaissances en 20 questions"}
+                        </div>
+                      </div>
+                    </div>
+                    {!finalQuizDone
+                      ? <button className="btn btn-lg" style={{ background: "#fbbf24", color: "#060810", fontWeight: 700 }} onClick={() => go("finalquiz")}>
+                          {Ic.trophy("#060810")} Commencer le Quiz Final
+                        </button>
+                      : <div>
+                          {onNavigateToPro && (
+                            <button className="btn btn-primary btn-sm" onClick={onNavigateToPro}>
+                              Niveau Intermédiaire {Ic.arrow()}
+                            </button>
+                          )}
+                        </div>
+                    }
                   </div>
                 )}
 
@@ -1652,15 +1816,12 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                       const quizzed = sess.cours.filter(c => coursQuizDone.has(c.id)).length;
                       const cpct = Math.round(coursRead / sess.cours.length * 100);
                       const isCur = sUnlocked && !sDone;
-
                       return (
                         <div key={sess.id}
                           className={`module-card ${!sUnlocked ? "locked" : ""} au d${(sIdx % 4) + 1}`}
                           style={{ borderColor: sDone ? "rgba(52,211,153,.18)" : isCur ? p.accentBorder : "var(--border)" }}
                           onClick={() => sUnlocked && go("session", pIdx, sess.id)}>
-
                           <div className="card-glow" style={{ background: p.accent }} />
-
                           <div style={{ position: "relative" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
                               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -1678,10 +1839,8 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                               </div>
                               {sDone && <div style={{ width: 22, height: 22, borderRadius: "50%", background: "rgba(52,211,153,.1)", border: "1px solid rgba(52,211,153,.3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{Ic.check("#34d399", 10)}</div>}
                             </div>
-
                             <h3 style={{ fontSize: 13.5, fontWeight: 600, color: sUnlocked ? "var(--text)" : "var(--text3)", marginBottom: 4, lineHeight: 1.35 }}>{sess.title}</h3>
                             <p style={{ fontSize: 11.5, color: "var(--text3)", lineHeight: 1.55, marginBottom: 12 }}>{!sUnlocked ? "Complétez la session précédente pour débloquer." : sess.description}</p>
-
                             {sUnlocked && (
                               <>
                                 <div style={{ display: "flex", gap: 5, marginBottom: 10, flexWrap: "wrap" }}>
@@ -1693,12 +1852,9 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                                 <div style={{ fontSize: 10, color: "var(--text3)", marginBottom: 6 }}>{coursRead}/{sess.cours.length} contenus</div>
                               </>
                             )}
-
                             <div className="sep" style={{ marginBottom: 10 }} />
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                              <div style={{ fontSize: 11, color: "var(--text3)", display: "flex", alignItems: "center", gap: 5 }}>
-                                {Ic.book()} {sess.cours.length} contenus
-                              </div>
+                              <div style={{ fontSize: 11, color: "var(--text3)", display: "flex", alignItems: "center", gap: 5 }}>{Ic.book()} {sess.cours.length} contenus</div>
                               {sDone
                                 ? <div style={{ fontSize: 11.5, color: "#34d399", fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>{Ic.check("#34d399")} Complétée</div>
                                 : sUnlocked
@@ -1715,8 +1871,8 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                   )}
                 </div>
 
-                {/* Completion */}
-                {completedSessions.size === TOTAL_SESSIONS && (
+                {/* Completion banner */}
+                {allSessionsDone && finalQuizDone && (
                   <div className="card as" style={{ padding: "28px 32px", marginTop: 18, borderColor: "rgba(52,211,153,.2)", background: "rgba(52,211,153,.03)" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
                       <div>
@@ -1724,7 +1880,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                           <div style={{ fontSize: 28 }}>✅</div>
                           <div className="serif" style={{ fontSize: 24, color: "var(--text)", fontStyle: "italic" }}>Parcours Débutant accompli</div>
                         </div>
-                        <p style={{ fontSize: 13, color: "var(--text3)" }}>Tous les modules validés · {xp} XP accumulés</p>
+                        <p style={{ fontSize: 13, color: "var(--text3)" }}>Toutes sessions + Quiz Final validés · {xp} XP accumulés · Score final {finalQuizScore?.pct}%</p>
                       </div>
                       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: "rgba(52,211,153,.08)", border: "1px solid rgba(52,211,153,.2)", fontSize: 13, fontWeight: 600, color: "#34d399" }}>
@@ -1765,6 +1921,27 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                 <SessionQuizView session={currentS} parcours={currentP} onComplete={completeSession} onBack={() => go("session", view.pIdx, view.sessionId)} />
               </>
             )}
+
+            {/* ─── QUIZ FINAL ─── */}
+            {view.s === "finalquiz" && (
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 22 }}>
+                  <button className="btn btn-subtle btn-xs" onClick={() => go("dash")}>{Ic.back()} Retour au dashboard</button>
+                  <span style={{ fontSize: 12, color: "#fbbf24", fontWeight: 600 }}>🏆 Quiz Final · 20 questions · Niveau Débutant</span>
+                  {finalQuizDone && finalQuizScore && (
+                    <span className="mono" style={{ fontSize: 12, color: "#34d399", marginLeft: "auto" }}>
+                      Meilleur score : {finalQuizScore.score}/20 ({finalQuizScore.pct}%)
+                    </span>
+                  )}
+                </div>
+                <FinalQuizView
+                  onBack={() => go("dash")}
+                  onComplete={handleFinalQuizComplete}
+                  userName={user.prenom ? `${user.prenom} ${user.nom || ""}`.trim() : null}
+                />
+              </>
+            )}
+
           </main>
         </div>
       </div>

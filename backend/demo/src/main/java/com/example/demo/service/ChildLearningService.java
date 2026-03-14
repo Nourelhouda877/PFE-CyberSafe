@@ -138,15 +138,28 @@ public class ChildLearningService {
 
 package com.example.demo.service;
 
-import com.example.demo.dto.AnswerDTO;
-import com.example.demo.entity.*;
-import com.example.demo.enums.Niveau;
-import com.example.demo.repository.*;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
-import java.util.*;
-import java.util.stream.Collectors;
+import com.example.demo.dto.AnswerDTO;
+import com.example.demo.entity.Option;
+import com.example.demo.entity.Question;
+import com.example.demo.entity.Score;
+import com.example.demo.entity.Session;
+import com.example.demo.entity.User;
+import com.example.demo.entity.UserAnswer;
+import com.example.demo.enums.Niveau;
+import com.example.demo.repository.QuestionRepository;
+import com.example.demo.repository.ScoreRepository;
+import com.example.demo.repository.SessionRepository;
+import com.example.demo.repository.UserAnswerRepository;
+import com.example.demo.repository.UserRepository;
 @Service
 public class ChildLearningService {
 
@@ -192,34 +205,42 @@ public class ChildLearningService {
 
         Map<String, Integer> competenceScores = new HashMap<>();
 
-        // ✅ 3. Process answers
-        for (AnswerDTO answerDTO : answers) {
+         // ✅ 3. Process answers
+for (AnswerDTO answerDTO : answers) {
 
-            Question question = questionMap.get(answerDTO.getQuestionId());
-            if (question == null) throw new RuntimeException("Question not found");
+    Question question = questionMap.get(answerDTO.getQuestionId());
+    if (question == null) throw new RuntimeException("Question not found");
 
-            boolean isCorrect = Integer.parseInt(question.getCorrectOption()) == answerDTO.getAnswerOption();
-
-            if (isCorrect) correctCount++;
-
-            // competence tracking
-            competenceScores.put(
-                    question.getCompetenceTag(),
-                    competenceScores.getOrDefault(question.getCompetenceTag(), 0) + (isCorrect ? 1 : 0)
-            );
-
-            // save answer
-            userAnswerRepository.save(new UserAnswer(
-                    null,
-                    String.valueOf(answerDTO.getAnswerOption()),
-                    isCorrect,
-                    question.getCompetenceTag(),
-                    LocalDateTime.now(),
-                    user,
-                    question
+    // 🔹 Vérifie quelle option est correcte
+    Option selectedOption = question.getOptions()
+            .stream()
+            .filter(o -> o.getId().equals(answerDTO.getAnswerOption()))
+            .findFirst()
+            .orElseThrow(() -> new RuntimeException(
+                    "Selected option not found for question id " + question.getId()
             ));
-        }
 
+    boolean isCorrect = selectedOption.getIsCorrect(); // prend la valeur vraie/faux de l'option
+
+    if (isCorrect) correctCount++;
+
+    // competence tracking
+    competenceScores.put(
+            question.getCompetenceTag(),
+            competenceScores.getOrDefault(question.getCompetenceTag(), 0) + (isCorrect ? 1 : 0)
+    );
+
+    // save answer
+    UserAnswer userAnswer = new UserAnswer();
+    userAnswer.setUser(user);
+    userAnswer.setQuestion(question);
+    userAnswer.setSelectedOption(selectedOption);
+    userAnswer.setIsCorrect(isCorrect);
+    userAnswer.setCompetenceType(question.getCompetenceTag());
+    userAnswer.setDateAnswered(LocalDateTime.now());
+
+    userAnswerRepository.save(userAnswer);
+}
         // ✅ 4. Score
         double percentage = ((double) correctCount / total) * 100;
 
