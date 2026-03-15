@@ -10,4 +10,6 @@ import com.example.demo.entity.Cours;
 public interface CoursRepository extends JpaRepository<Cours, Long> {
 
     List<Cours> findBySessionId(Long sessionId);
+    List<Cours> findBySessionIdOrderByOrdre(Long sessionId);
+    
 }

@@ -3,7 +3,7 @@ import { clearToken, isTokenExpired } from '../utils/token';
 
 const api = axios.create({
 
-  baseURL: 'http://localhost:62242',// ✅ corrigé
+  baseURL: import.meta.env.VITE_API_URL,
   headers: {
     'Content-Type': 'application/json'
   }

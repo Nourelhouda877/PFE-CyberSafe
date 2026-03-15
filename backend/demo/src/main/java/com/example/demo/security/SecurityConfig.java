@@ -64,6 +64,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/professional/**").hasRole("PROFESSIONNEL")
                 // only children may access enfant-specific APIs
                 .requestMatchers("/api/enfant/**").hasRole("ENFANT")
+                .requestMatchers(HttpMethod.GET, "/api/sessions/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/cours/**").permitAll()
                 // any other /api path simply requires authentication
                 .requestMatchers("/api/**").authenticated()
                 /*.requestMatchers("/api/questions/**").permitAll()*/

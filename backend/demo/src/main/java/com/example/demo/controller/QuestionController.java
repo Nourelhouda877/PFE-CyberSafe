@@ -31,10 +31,10 @@ public class QuestionController {
         return questionService.getAllQuestions();
     }
 
-    @PutMapping
-    public Question updateQuestion(@RequestBody Question question){
-        return questionService.updateQuestion(question);
-    }
+    @PutMapping("/{id}")
+    public Question updateQuestion(@PathVariable Long id, @RequestBody Question question) {
+        return questionService.updateQuestion(id, question);
+}
 
     @DeleteMapping("/{id}")
     public void deleteQuestion(@PathVariable Long id){

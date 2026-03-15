@@ -20,6 +20,9 @@ public class Cours {
     private String title;
 
     private Boolean obligatoire;
+    private String type;   // "text" / "video" / "game"
+    private Integer xp;
+    private Integer ordre;
 
     @ManyToOne
     @JoinColumn(name = "session_id")
@@ -31,10 +34,13 @@ public class Cours {
     // ===== Constructors =====
     public Cours() {}
 
-    public Cours(Long id, String title, Boolean obligatoire, Session session) {
+    public Cours(Long id, String title, Boolean obligatoire,String type,Integer xp,Integer ordre, Session session) {
         this.id = id;
         this.title = title;
         this.obligatoire = obligatoire;
+        this.type = type;
+        this.xp = xp;
+        this.ordre = ordre;
         this.session = session;
     }
 
@@ -79,4 +85,12 @@ public class Cours {
     public void setQuiz(Quiz quiz) {
         this.quiz = quiz;
     }
+    public String getType() { return type; }
+    public void setType(String type) { this.type = type; }
+
+    public Integer getXp() { return xp; }
+    public void setXp(Integer xp) { this.xp = xp; }
+
+    public Integer getOrdre() { return ordre; }
+    public void setOrdre(Integer ordre) { this.ordre = ordre; }
 }

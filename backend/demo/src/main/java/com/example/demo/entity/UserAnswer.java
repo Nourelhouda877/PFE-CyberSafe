@@ -50,7 +50,7 @@ public class UserAnswer {
     public UserAnswer() {}
 
     public UserAnswer(Long id, String selectedOption, Boolean isCorrect, String competenceType,
-                      LocalDateTime dateAnswered, User user, Question question, Score score) {
+                    LocalDateTime dateAnswered, User user, Question question, Score score) {
         this.id = id;
         this.selectedOption = selectedOption;
         this.isCorrect = isCorrect;
@@ -66,7 +66,7 @@ public class UserAnswer {
     public void setId(Long id) { this.id = id; }
 
     public String getSelectedOption() { return selectedOption; }
-    public void setSelectedOption(Option selectedOption2) { this.selectedOption = selectedOption2; }
+    public void setSelectedOption(String selectedOption2) { this.selectedOption = selectedOption2; }
 
     public Boolean getIsCorrect() { return isCorrect; }
     public void setIsCorrect(Boolean isCorrect) { this.isCorrect = isCorrect; }

@@ -196,8 +196,9 @@ public class ChildLearningService {
                 .toList();
 
         Map<Long, Question> questionMap = questionRepository.findAllById(questionIds)
-                .stream()
-                .collect(Collectors.toMap(Question::getId, q -> q));
+    .stream()
+    .filter(q -> q != null && q.getId() != null)
+    .collect(Collectors.toMap(Question::getId, q -> q));
 
 
         int correctCount = 0;
@@ -213,12 +214,12 @@ for (AnswerDTO answerDTO : answers) {
 
     // 🔹 Vérifie quelle option est correcte
     Option selectedOption = question.getOptions()
-            .stream()
-            .filter(o -> o.getId().equals(answerDTO.getAnswerOption()))
-            .findFirst()
-            .orElseThrow(() -> new RuntimeException(
-                    "Selected option not found for question id " + question.getId()
-            ));
+    .stream()
+    .filter(o -> o.getId().equals((long) answerDTO.getAnswerOption()))
+    .findFirst()
+    .orElseThrow(() -> new RuntimeException(
+        "Selected option not found for question id " + question.getId()
+    ));
 
     boolean isCorrect = selectedOption.getIsCorrect(); // prend la valeur vraie/faux de l'option
 
@@ -234,7 +235,7 @@ for (AnswerDTO answerDTO : answers) {
     UserAnswer userAnswer = new UserAnswer();
     userAnswer.setUser(user);
     userAnswer.setQuestion(question);
-    userAnswer.setSelectedOption(selectedOption);
+    userAnswer.setSelectedOption(selectedOption.getOptionText());
     userAnswer.setIsCorrect(isCorrect);
     userAnswer.setCompetenceType(question.getCompetenceTag());
     userAnswer.setDateAnswered(LocalDateTime.now());
