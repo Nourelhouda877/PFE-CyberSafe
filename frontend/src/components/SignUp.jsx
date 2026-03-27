@@ -87,7 +87,10 @@ export default function SignUp() {
       if (err.request && !err.response) {
         setError("Network error: impossible de contacter le serveur.");
       } else {
-        const msg = err?.response?.data?.message || err?.response?.data || err.message || "Erreur lors de l'inscription";
+        const data = err?.response?.data;
+        const msg = typeof data === 'string' 
+       ? data 
+       : data?.message || data?.error || err.message || "Erreur lors de l'inscription";
         setError(msg);
       }
     } finally {

@@ -1,11 +1,10 @@
 package com.example.demo.service;
 
-import com.example.demo.entity.PasswordResetToken;
-import com.example.demo.entity.User;
-import com.example.demo.payload.ResetPasswordRequest;
-import com.example.demo.payload.VerifyResetCodeRequest;
-import com.example.demo.repository.PasswordResetTokenRepository;
-import com.example.demo.repository.UserRepository;
+import java.time.LocalDateTime;
+import java.util.Optional;
+import java.util.Random;
+import java.util.UUID;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
@@ -13,10 +12,12 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
-import java.util.Optional;
-import java.util.Random;
-import java.util.UUID;
+import com.example.demo.entity.PasswordResetToken;
+import com.example.demo.entity.User;
+import com.example.demo.payload.ResetPasswordRequest;
+import com.example.demo.payload.VerifyResetCodeRequest;
+import com.example.demo.repository.PasswordResetTokenRepository;
+import com.example.demo.repository.UserRepository;
 
 @Service
 public class PasswordResetService {
@@ -138,7 +139,7 @@ public class PasswordResetService {
         message.setText(emailContent);
 
         mailSender.send(message);
-        System.out.println("Email de réinitialisation envoyé à " + recipientEmail + " avec le code: " + code);
+        System.out.println("Email de réinitialisation envoyé à " + recipientEmail);
     }
 }
 

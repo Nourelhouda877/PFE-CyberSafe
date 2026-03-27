@@ -33,13 +33,23 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
-        return ResponseEntity.ok(authService.register(request));
+        try {
+            return ResponseEntity.ok(authService.register(request));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest()
+                   .body(new ApiResponse(false, e.getMessage()));
+        }
     }
 
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody LoginRequest request) {
-        String token = passwordResetService.createToken(request.getEmail());
-        return ResponseEntity.ok(new ApiResponse(true, "Code de vérification envoyé à votre email"));
+        try {
+            passwordResetService.createToken(request.getEmail());
+            return ResponseEntity.ok(new ApiResponse(true, "Code de vérification envoyé à votre email"));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest()
+                   .body(new ApiResponse(false, e.getMessage()));
+        }
     }
 
     @PostMapping("/verify-reset-code")
@@ -48,17 +58,20 @@ public class AuthController {
             passwordResetService.verifyResetCode(request);
             return ResponseEntity.ok(new ApiResponse(true, "Mot de passe réinitialisé avec succès"));
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+            return ResponseEntity.badRequest()
+                   .body(new ApiResponse(false, e.getMessage()));
         }
     }
 
     @PostMapping("/reset-password")
-    public ResponseEntity<?> resetPassword(@RequestParam("token") String token, @RequestBody ResetPasswordRequest request) {
+    public ResponseEntity<?> resetPassword(@RequestParam("token") String token,
+                                           @RequestBody ResetPasswordRequest request) {
         try {
             passwordResetService.resetPassword(token, request);
             return ResponseEntity.ok(new ApiResponse(true, "Mot de passe réinitialisé avec succès"));
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+            return ResponseEntity.badRequest()
+                   .body(new ApiResponse(false, e.getMessage()));
         }
     }
 }

@@ -1,18 +1,22 @@
 package com.example.demo.service;
 
-import com.example.demo.entity.User;
-import com.example.demo.payload.LoginRequest;
-import com.example.demo.payload.RegisterRequest;
-import com.example.demo.payload.JwtAuthResponse;
-import com.example.demo.repository.UserRepository;
-import com.example.demo.security.JwtUtil;
+import java.time.LocalDateTime;
+
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import com.example.demo.entity.User;
+import com.example.demo.payload.JwtAuthResponse;
+import com.example.demo.payload.LoginRequest;
+import com.example.demo.payload.RegisterRequest;
+import com.example.demo.repository.UserRepository;
+import com.example.demo.security.JwtUtil;
 
 @Service
 public class AuthService {
@@ -29,9 +33,18 @@ public class AuthService {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @Autowired(required = false)
+    private JavaMailSender mailSender;
+
+    @Value("${app.mail.from-email:noreply@safecyber.com}")
+    private String fromEmail;
+
     public JwtAuthResponse login(LoginRequest request) {
-        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword()));
-        User user = userRepository.findByEmail(request.getEmail()).orElseThrow(() -> new RuntimeException("User not found"));
+        authenticationManager.authenticate(
+            new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+        );
+        User user = userRepository.findByEmail(request.getEmail())
+            .orElseThrow(() -> new RuntimeException("User not found"));
         String token = jwtUtil.generateToken(user);
         return new JwtAuthResponse(token);
     }
@@ -54,7 +67,34 @@ public class AuthService {
 
         userRepository.save(user);
 
+        // ✅ Email de bienvenue
+        sendWelcomeEmail(user);
+
         String token = jwtUtil.generateToken(user);
         return new JwtAuthResponse(token);
+    }
+
+    // ✅ Méthode email de bienvenue
+    private void sendWelcomeEmail(User user) {
+        if (mailSender == null) return;
+        try {
+            SimpleMailMessage message = new SimpleMailMessage();
+            message.setFrom(fromEmail);
+            message.setTo(user.getEmail());
+            message.setSubject("Bienvenue sur SafeCyber Academy ! 🎉");
+            message.setText(
+                "Bonjour,\n\n" +
+                "Votre compte SafeCyber Academy a été créé avec succès !\n\n" +
+                "Email : " + user.getEmail() + "\n" +
+                "Profil : " + user.getProfil() + "\n\n" +
+                "Commencez dès maintenant votre parcours en cybersécurité.\n\n" +
+                "Cordialement,\n" +
+                "L'équipe SafeCyber Academy"
+            );
+            mailSender.send(message);
+            System.out.println("Email de bienvenue envoyé à " + user.getEmail());
+        } catch (Exception e) {
+            System.err.println("Erreur envoi email bienvenue: " + e.getMessage());
+        }
     }
 }
