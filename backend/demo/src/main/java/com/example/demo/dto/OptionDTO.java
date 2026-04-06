@@ -4,6 +4,7 @@ public class OptionDTO {
     private Long id;
     private String optionText;
     private Boolean isCorrect;
+    private Integer ordre;     // display order
 
     public OptionDTO() {}
 
@@ -15,4 +16,7 @@ public class OptionDTO {
 
     public Boolean getIsCorrect() { return isCorrect; }
     public void setIsCorrect(Boolean isCorrect) { this.isCorrect = isCorrect; }
+
+    public Integer getOrdre() { return ordre; }
+    public void setOrdre(Integer ordre) { this.ordre = ordre; }
 }

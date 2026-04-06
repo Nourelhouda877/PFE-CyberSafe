@@ -23,6 +23,8 @@ public class Question {
 
     private String competenceTag;
 
+    private Integer ordre;  // display order in quiz
+
     @ManyToOne
     @JoinColumn(name = "quiz_id")
     private Quiz quiz;
@@ -91,5 +93,13 @@ public class Question {
 
     public void setUserAnswers(List<UserAnswer> userAnswers) {
         this.userAnswers = userAnswers;
+    }
+
+    public Integer getOrdre() {
+        return ordre;
+    }
+
+    public void setOrdre(Integer ordre) {
+        this.ordre = ordre;
     }
 }

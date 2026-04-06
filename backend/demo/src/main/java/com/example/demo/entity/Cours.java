@@ -1,5 +1,6 @@
 package com.example.demo.entity;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -23,6 +24,18 @@ public class Cours {
     private String type;   // "text" / "video" / "game"
     private Integer xp;
     private Integer ordre;
+
+    // New fields for dynamic content
+    private String duration;     // "5 min", "7 min", etc.
+
+    @Column(length = 500)
+    private String videoUrl;     // YouTube embed URL
+
+    @Column(columnDefinition = "TEXT")
+    private String description;  // course description
+
+    @Column(columnDefinition = "JSON")
+    private String content;      // JSON structured content for text courses
 
     @ManyToOne
     @JoinColumn(name = "session_id")
@@ -93,4 +106,16 @@ public class Cours {
 
     public Integer getOrdre() { return ordre; }
     public void setOrdre(Integer ordre) { this.ordre = ordre; }
+
+    public String getDuration() { return duration; }
+    public void setDuration(String duration) { this.duration = duration; }
+
+    public String getVideoUrl() { return videoUrl; }
+    public void setVideoUrl(String videoUrl) { this.videoUrl = videoUrl; }
+
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
+
+    public String getContent() { return content; }
+    public void setContent(String content) { this.content = content; }
 }

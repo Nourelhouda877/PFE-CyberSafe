@@ -27,6 +27,8 @@ public class Quiz {
     @Enumerated(EnumType.STRING)
     private QuizType type; // NORMAL / FINAL
 
+    private Integer ordre; // display order in session
+
     @ManyToOne
     @JoinColumn(name = "session_id")
     private Session session;
@@ -56,6 +58,9 @@ public class Quiz {
 
     public QuizType getType() { return type; }
     public void setType(QuizType type) { this.type = type; }
+
+    public Integer getOrdre() { return ordre; }
+    public void setOrdre(Integer ordre) { this.ordre = ordre; }
 
     public Session getSession() { return session; }
     public void setSession(Session session) { this.session = session; }

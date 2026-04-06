@@ -80,6 +80,13 @@ public class SessionService {
         dto.setNiveau(session.getNiveau());
         dto.setProfil(session.getProfil());
         dto.setOrdre(session.getOrdre());
+        
+        // New fields for dynamic content
+        dto.setBadge(session.getBadge());
+        dto.setEmoji(session.getEmoji());
+        dto.setAccentColor(session.getAccentColor());
+        dto.setTag(session.getTag());
+        dto.setXp(session.getXp());
 
         List<Cours> coursList = coursRepository.findBySessionId(session.getId());
         dto.setCours(coursList.stream().map(this::toCoursDTO).toList());
@@ -96,6 +103,10 @@ public class SessionService {
         dto.setType(cours.getType());
         dto.setXp(cours.getXp());
         dto.setOrdre(cours.getOrdre());
+        dto.setObligatoire(cours.getObligatoire());
+        dto.setDuration(cours.getDuration());
+        dto.setDescription(cours.getDescription());
+        dto.setVideoUrl(cours.getVideoUrl());
 
         // Contenu selon le type
         if ("text".equals(cours.getType())) {
@@ -126,28 +137,32 @@ public class SessionService {
     // ── Mapping Quiz → QuizDTO ────────────────────────────────────
 
     private QuestionDTO toQuestionDTO(Question q) {
-    QuestionDTO dto = new QuestionDTO();
-    dto.setId(q.getId());
-    dto.setQuestionText(q.getQuestionText());
-    dto.setCompetenceTag(q.getCompetenceTag());
+        QuestionDTO dto = new QuestionDTO();
+        dto.setId(q.getId());
+        dto.setQuestionText(q.getQuestionText());
+        dto.setCompetenceTag(q.getCompetenceTag());
+        dto.setOrdre(q.getOrdre());
 
-    if (q.getOptions() != null) {
-        List<OptionDTO> optionDTOs = q.getOptions().stream().map(o -> {
-            OptionDTO oDTO = new OptionDTO();
-            oDTO.setId(o.getId());
-            oDTO.setOptionText(o.getOptionText());
-            oDTO.setIsCorrect(o.getIsCorrect());
-            return oDTO;
-        }).toList();
-        dto.setOptions(optionDTOs);
+        if (q.getOptions() != null) {
+            List<OptionDTO> optionDTOs = q.getOptions().stream().map(o -> {
+                OptionDTO oDTO = new OptionDTO();
+                oDTO.setId(o.getId());
+                oDTO.setOptionText(o.getOptionText());
+                oDTO.setIsCorrect(o.getIsCorrect());
+                oDTO.setOrdre(o.getOrdre());
+                return oDTO;
+            }).toList();
+            dto.setOptions(optionDTOs);
+        }
+
+        return dto;
     }
-
-    return dto;
-}
 // — Mapping Quiz → QuizDTO ————————————————————
 private QuizDTO toQuizDTO(Quiz quiz) {
     QuizDTO dto = new QuizDTO();
     dto.setId(quiz.getId());
+    dto.setType(quiz.getType());
+    dto.setOrdre(quiz.getOrdre());
 
     if (quiz.getQuestions() != null) {
         dto.setQuestions(quiz.getQuestions().stream()

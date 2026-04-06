@@ -15,6 +15,9 @@ public interface QuizRepository extends JpaRepository<Quiz, Long> {
     // جلب كل الـ Quiz حسب Cours
     List<Quiz> findByCoursId(Long coursId);
 
+    // جلب كل الـ Quiz حسب Session
+    List<Quiz> findBySessionId(Long sessionId);
+
     // جلب quiz حسب profil و niveau
     List<Quiz> findBySessionProfilAndSessionNiveau(
             Profil profil,

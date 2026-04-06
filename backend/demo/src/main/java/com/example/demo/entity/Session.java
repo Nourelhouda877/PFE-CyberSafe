@@ -40,6 +40,13 @@ public class Session {
     @Column(columnDefinition = "TEXT")
     private String description;
 
+    // New fields for dynamic content
+    private String badge;        // emoji badge: 🥉|🥈|🥇|⭐
+    private String emoji;        // module emoji: 🌐|🛡️|🔑|etc
+    private String accentColor;  // hex color: #22d3ee
+    private String tag;          // category tag: Network|Fondamentaux|etc
+    private Integer xp;          // experience points
+
     // Relation 1:N avec Cours
     @OneToMany(mappedBy = "session")
     private List<Cours> coursList;
@@ -96,4 +103,19 @@ public class Session {
 
     public Set<User> getUsers() { return users; }
     public void setUsers(Set<User> users) { this.users = users; }
+
+    public String getBadge() { return badge; }
+    public void setBadge(String badge) { this.badge = badge; }
+
+    public String getEmoji() { return emoji; }
+    public void setEmoji(String emoji) { this.emoji = emoji; }
+
+    public String getAccentColor() { return accentColor; }
+    public void setAccentColor(String accentColor) { this.accentColor = accentColor; }
+
+    public String getTag() { return tag; }
+    public void setTag(String tag) { this.tag = tag; }
+
+    public Integer getXp() { return xp; }
+    public void setXp(Integer xp) { this.xp = xp; }
 }

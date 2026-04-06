@@ -6,11 +6,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.dto.QuizDTO;
 import com.example.demo.entity.Quiz;
 import com.example.demo.entity.User;
 import com.example.demo.enums.Niveau;
@@ -26,7 +29,6 @@ public class QuizController {
     @Autowired
     private UserRepository userRepository;
 
-    // constructor injection is used for QuizService, no need for @Autowired on field
     private final QuizService quizService;
 
     public QuizController(QuizService quizService) {
@@ -68,5 +70,32 @@ public class QuizController {
         return quizService.getAllQuiz();
     }
 
-    
+    // ─── DTO Endpoints (for Frontend) ──────────────────────────
+
+    /**
+     * GET /api/quizzes?sessionId=1&coursId=1
+     * Returns quizzes as DTOs with all necessary fields
+     */
+    @GetMapping("/quizzes")
+    public ResponseEntity<List<QuizDTO>> getQuizzesBySessionAndCours(
+            @RequestParam(required = false) Long sessionId,
+            @RequestParam(required = false) Long coursId) {
+        
+        if (coursId != null) {
+            return ResponseEntity.ok(quizService.getQuizDTOByCoursId(coursId));
+        } else if (sessionId != null) {
+            return ResponseEntity.ok(quizService.getQuizDTOBySessionId(sessionId));
+        }
+        
+        return ResponseEntity.ok(quizService.getAllQuizDTOs());
+    }
+
+    /**
+     * GET /api/quizzes/{id}
+     * Returns a single quiz as DTO
+     */
+    @GetMapping("/quizzes/{id}")
+    public ResponseEntity<QuizDTO> getQuizDTO(@PathVariable Long id) {
+        return ResponseEntity.ok(quizService.getQuizDTOById(id));
+    }
 }

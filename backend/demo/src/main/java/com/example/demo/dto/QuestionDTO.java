@@ -6,6 +6,7 @@ public class QuestionDTO {
     private Long id;
     private String questionText;
     private String competenceTag;
+    private Integer ordre;     // display order in quiz
     private List<OptionDTO> options;
 
     public QuestionDTO() {}
@@ -18,6 +19,9 @@ public class QuestionDTO {
 
     public String getCompetenceTag() { return competenceTag; }
     public void setCompetenceTag(String competenceTag) { this.competenceTag = competenceTag; }
+
+    public Integer getOrdre() { return ordre; }
+    public void setOrdre(Integer ordre) { this.ordre = ordre; }
 
     public List<OptionDTO> getOptions() { return options; }
     public void setOptions(List<OptionDTO> options) { this.options = options; }

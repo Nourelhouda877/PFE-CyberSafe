@@ -20,48 +20,34 @@ public class Option {
 
     private Boolean isCorrect;
 
+    private Integer ordre; // ← CHAMP MANQUANT, à ajouter ici
+
     @ManyToOne
     @JoinColumn(name = "question_id")
     private Question question;
 
     public Option() {}
 
-    public Option(Long id, String optionText, Boolean isCorrect, Question question) {
+    public Option(Long id, String optionText, Boolean isCorrect, Integer ordre, Question question) {
         this.id = id;
         this.optionText = optionText;
         this.isCorrect = isCorrect;
+        this.ordre = ordre;
         this.question = question;
     }
 
-    public Long getId() {
-        return id;
-    }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    public String getOptionText() { return optionText; }
+    public void setOptionText(String optionText) { this.optionText = optionText; }
 
-    public String getOptionText() {
-        return optionText;
-    }
+    public Boolean getIsCorrect() { return isCorrect; }
+    public void setIsCorrect(Boolean isCorrect) { this.isCorrect = isCorrect; }
 
-    public void setOptionText(String optionText) {
-        this.optionText = optionText;
-    }
+    public Integer getOrdre() { return ordre; }
+    public void setOrdre(Integer ordre) { this.ordre = ordre; }
 
-    public Boolean getIsCorrect() {
-        return isCorrect;
-    }
-
-    public void setIsCorrect(Boolean isCorrect) {
-        this.isCorrect = isCorrect;
-    }
-
-    public Question getQuestion() {
-        return question;
-    }
-
-    public void setQuestion(Question question) {
-        this.question = question;
-    }
+    public Question getQuestion() { return question; }
+    public void setQuestion(Question question) { this.question = question; }
 }

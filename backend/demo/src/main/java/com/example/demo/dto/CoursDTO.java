@@ -6,6 +6,9 @@ public class CoursDTO {
     private String type;
     private Integer xp;
     private Integer ordre;
+    private Boolean obligatoire;
+    private String duration;    // "5 min", "7 min", etc.
+    private String description; // course description
 
     // text
     private String content;
@@ -38,6 +41,15 @@ public class CoursDTO {
 
     public Integer getOrdre() { return ordre; }
     public void setOrdre(Integer ordre) { this.ordre = ordre; }
+
+    public Boolean getObligatoire() { return obligatoire; }
+    public void setObligatoire(Boolean obligatoire) { this.obligatoire = obligatoire; }
+
+    public String getDuration() { return duration; }
+    public void setDuration(String duration) { this.duration = duration; }
+
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
 
     public String getContent() { return content; }
     public void setContent(String content) { this.content = content; }
