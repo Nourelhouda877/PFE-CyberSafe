@@ -1,9 +1,11 @@
+// src/pages/ProfessionalQuiz.jsx
+// CORRIGÉ : enregistre score + réponses en BDD MySQL
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { getLevelRoute, detectLevel } from '../utils/levelRoute';
-import { getUserFromToken } from '../utils/token';
-
-
+import { getUserFromToken, getIdFromToken } from '../utils/token';
+import { saveScore, saveAnswers, updateUserLevel } from '../services/QuizService';
 
 const QUIZ_DURATION = 180;
 
@@ -12,7 +14,6 @@ const Shield = ({ style }) => (
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
   </svg>
 );
-
 const ChevronRight = ({ style }) => (
   <svg style={style} fill="none" stroke="currentColor" viewBox="0 0 24 24">
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/>
@@ -99,6 +100,8 @@ export default function QuizWithTimer() {
   const [selected, setSelected] = useState(null);
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION);
   const [redirectCountdown, setRedirectCountdown] = useState(3);
+  const [saving, setSaving] = useState(false); // ← NOUVEAU
+  const [saved, setSaved]   = useState(false); // ← NOUVEAU
   const intervalRef = useRef(null);
 
   const endQuiz = useCallback(() => { clearInterval(intervalRef.current); setPhase("result"); }, []);
@@ -125,57 +128,79 @@ export default function QuizWithTimer() {
     setTimeout(() => nextQuestion(), 800);
   };
 
-  // Calculs du score et du niveau
   const score = questions.reduce((a,q,i) => a + (answers[i] === q.correct ? 1 : 0), 0);
   const pct = Math.round((score / questions.length) * 100);
   const timeUsed = QUIZ_DURATION - timeLeft;
   const danger = timeLeft <= 20;
   const warning = timeLeft <= 45 && timeLeft > 20;
 
-  // Détection du "niveau" via utilitaire et stockage pour usage ultérieur
-  const niveau = detectLevel(score, questions.length); // 'debutant' | 'intermediaire' | 'expert'
+  const niveau = detectLevel(score, questions.length);
   localStorage.setItem('userLevel', niveau);
 
-  // Objet de présentation selon le niveau obtenu
   let level = {};
   if (niveau === 'debutant') {
-    level = {
-      label: "Débutant 🌱",
-      color: "#94a3b8",
-      desc: "Vous débutez en cybersécurité. Continuez l'apprentissage."
-    };
+    level = { label: "Débutant 🌱", color: "#94a3b8", desc: "Vous débutez en cybersécurité. Continuez l'apprentissage." };
   } else if (niveau === 'intermediaire') {
-    level = {
-      label: "Intermédiaire ⚡",
-      color: "#22d3ee",
-      desc: "Bon niveau ! Continuez pour devenir expert."
-    };
+    level = { label: "Intermédiaire ⚡", color: "#22d3ee", desc: "Bon niveau ! Continuez pour devenir expert." };
   } else {
-    level = {
-      label: "Expert 🔥",
-      color: "#a78bfa",
-      desc: "Excellent ! Vous avez un niveau avancé."
-    };
+    level = { label: "Expert 🔥", color: "#a78bfa", desc: "Excellent ! Vous avez un niveau avancé." };
   }
 
-  // on passe par l'utilitaire pour générer la route de redirection
-  const dashboardRoute = getLevelRoute('PROFESSIONNEL');
+  const dashboardRoute = niveau === 'expert' ? '/DashboardProExpert'
+                       : niveau === 'intermediaire' ? '/DashboardProIntermediare'
+                       : '/DashboardProDebutant';
 
-  // Redirection automatique après 3 secondes quand phase === "result"
+  // ── SAUVEGARDE EN BDD quand le quiz se termine ────────────────
   useEffect(() => {
     if (phase !== "result") return;
 
+    const saveResultsToDB = async () => {
+      const userId = getIdFromToken();
+      if (!userId) {
+        console.warn("Pas de userId dans le token, sauvegarde ignorée");
+        return;
+      }
+
+      setSaving(true);
+
+      // 1) Mise à jour du niveau en BDD
+      const niveauEnum = niveau === 'expert' ? 'EXPERT'
+                       : niveau === 'intermediaire' ? 'INTERMEDIAIRE'
+                       : 'DEBUTANT';
+      await updateUserLevel(niveauEnum);
+
+      // 2) Enregistrement du score en BDD (table 'scores')
+      await saveScore({
+        userId,
+        scoreValue: pct,
+        datePassage: new Date().toISOString(),
+      });
+
+      // 3) Enregistrement des réponses en BDD (table 'user_answers')
+      const answersToSave = questions.map((q, i) => ({
+        selectedOption: answers[i] !== undefined ? q.options[answers[i]] : 'Non répondu',
+        isCorrect:      answers[i] === q.correct,
+        competenceType: 'cybersecurite-professionnel',
+      }));
+      await saveAnswers({ userId, answers: answersToSave });
+
+      setSaving(false);
+      setSaved(true);
+      console.log('✅ Tout enregistré en BDD MySQL');
+    };
+
+    saveResultsToDB();
+  }, [phase]);
+
+  // Redirection automatique
+  useEffect(() => {
+    if (phase !== "result") return;
     const countdownInterval = setInterval(() => {
       setRedirectCountdown(prev => {
-        if (prev <= 1) {
-          clearInterval(countdownInterval);
-          navigate(dashboardRoute);
-          return 0;
-        }
+        if (prev <= 1) { clearInterval(countdownInterval); navigate(dashboardRoute); return 0; }
         return prev - 1;
       });
     }, 1000);
-
     return () => clearInterval(countdownInterval);
   }, [phase, dashboardRoute, navigate]);
 
@@ -291,6 +316,19 @@ export default function QuizWithTimer() {
         <Blobs/>
         <div className="glass fu" style={{borderRadius:24,padding:"36px 40px",maxWidth:640,width:"100%",margin:"0 auto"}}>
           <LogoBadge/>
+
+          {/* Indicateur sauvegarde BDD */}
+          {saving && (
+            <div style={{marginBottom:16,padding:"10px 16px",borderRadius:10,background:"rgba(59,130,246,0.1)",border:"1px solid rgba(59,130,246,0.3)",color:"#60a5fa",fontSize:13,textAlign:"center"}}>
+              💾 Enregistrement en base de données MySQL...
+            </div>
+          )}
+          {saved && !saving && (
+            <div style={{marginBottom:16,padding:"10px 16px",borderRadius:10,background:"rgba(34,211,238,0.08)",border:"1px solid rgba(34,211,238,0.25)",color:"#22d3ee",fontSize:13,textAlign:"center"}}>
+              ✅ Score et réponses enregistrés en BDD !
+            </div>
+          )}
+
           <div style={{textAlign:"center",marginBottom:26}}>
             <div className="pp" style={{fontSize:52,marginBottom:10}}>🎉</div>
             <h1 className="orb" style={{color:"#f1f5f9",fontSize:24,fontWeight:900,marginBottom:6}}>
@@ -298,6 +336,7 @@ export default function QuizWithTimer() {
             </h1>
             <p style={{color:level.color,fontSize:15,fontWeight:600}}>{level.desc}</p>
           </div>
+
           <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:20}}>
             {[
               {label:"Score",value:`${score}/${questions.length}`,color:"#22d3ee",icon:"🎯"},
@@ -311,50 +350,29 @@ export default function QuizWithTimer() {
               </div>
             ))}
           </div>
+
           <div style={{textAlign:"center",marginBottom:22,background:`rgba(${levelRGB},0.1)`,border:`1px solid rgba(${levelRGB},0.3)`,borderRadius:14,padding:"12px 20px"}}>
             <span className="orb" style={{color:level.color,fontSize:15,fontWeight:700}}>Votre Niveau : {level.label}</span>
           </div>
-          <h3 className="orb" style={{color:"#64748b",fontSize:11,fontWeight:700,marginBottom:12,letterSpacing:1}}>RÉSUMÉ DES RÉPONSES</h3>
-          <div style={{display:"flex",flexDirection:"column",gap:7,maxHeight:290,overflowY:"auto",marginBottom:24,paddingRight:4}}>
-            {questions.map((q,i) => {
-              const ok = answers[i] === q.correct;
-              const na = answers[i] === undefined;
-              return (
-                <div key={i} className="glass" style={{borderRadius:12,padding:"9px 14px",display:"flex",alignItems:"center",gap:10,borderColor:ok?"rgba(34,211,238,0.2)":"rgba(239,68,68,0.15)"}}>
-                  <span style={{fontSize:15}}>{na?"⏰":ok?"✅":"❌"}</span>
-                  <div style={{flex:1,minWidth:0}}>
-                    <div style={{color:"#94a3b8",fontSize:12,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
-                      Q{i+1}: {q.question}
-                    </div>
-                    {!ok && !na && <div style={{color:"#22d3ee",fontSize:11,marginTop:2}}>✓ {q.options[q.correct]}</div>}
-                    {na && <div style={{color:"#f59e0b",fontSize:11,marginTop:2}}>Non répondu (temps écoulé)</div>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div style={{display:"flex",flexDirection:"column",gap:12}}>
-<button 
-  className="cbtn" 
-  style={{flex:1,padding:"14px",fontSize:15,display:"flex",alignItems:"center",justifyContent:"center",gap:8}} 
-  onClick={() => {
-    const lvl = detectLevel(score, questions.length);
-    localStorage.setItem("userLevel", lvl);
 
-    if (lvl === "debutant") {
-      navigate("/DashboardProDebutant");          // ✅ corrigé
-    } 
-    else if (lvl === "intermediaire") {
-      navigate("/DashboardProIntermediare");     // ✅ corrigé
-    } 
-    else {
-      navigate("/DashboardProExpert");           // ✅ corrigé
-    }
-  }}
->
-  Continuer vers le Dashboard
-  <ChevronRight style={{width:18,height:18}}/>
-</button>
+          <div style={{marginBottom:18,padding:"10px 14px",borderRadius:10,background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.08)",textAlign:"center"}}>
+            <span style={{color:"#64748b",fontSize:12}}>Redirection vers votre dashboard dans </span>
+            <span style={{color:"#22d3ee",fontWeight:700,fontSize:14}}>{redirectCountdown}s</span>
+          </div>
+
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            <button
+              className="cbtn"
+              style={{flex:1,padding:"14px",fontSize:15,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}
+              onClick={() => {
+                const lvl = detectLevel(score, questions.length);
+                localStorage.setItem("userLevel", lvl);
+                navigate(dashboardRoute);
+              }}
+            >
+              Continuer vers le Dashboard
+              <ChevronRight style={{width:18,height:18}}/>
+            </button>
           </div>
         </div>
       </div>

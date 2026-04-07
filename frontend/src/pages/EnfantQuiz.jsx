@@ -1,7 +1,11 @@
+// src/pages/EnfantQuiz.jsx
+// CORRIGÉ : enregistre score + réponses en BDD MySQL (table scores + user_answers)
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { getLevelRoute, detectLevel } from '../utils/levelRoute';
-import { getUserFromToken } from '../utils/token';
-import { useNavigate } from 'react-router-dom'; 
+import { getUserFromToken, getIdFromToken } from '../utils/token';
+import { useNavigate } from 'react-router-dom';
+import { saveScore, saveAnswers, updateUserLevel } from '../services/QuizService';
 
 const QUIZ_DURATION = 120;
 
@@ -10,7 +14,6 @@ const StarIcon = ({ style }) => (
     <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
   </svg>
 );
-
 const ChevronRight = ({ style }) => (
   <svg style={style} fill="none" stroke="currentColor" viewBox="0 0 24 24">
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/>
@@ -30,31 +33,24 @@ const questions = [
   { id:10, question:"Le meilleur super-héros de la cybersécurité, c'est… 🦸", options:["Celui qui partage tout en ligne","Celui qui clique sur chaque lien","Celui qui utilise le même mot de passe","Toi, quand tu protèges tes infos !"], correct:3 },
 ];
 
-// ── getLevel : FIXED — added dashColor, dashGrad, mascot ──────────────────────
 function getLevel(score) {
   if (score >= 8) return {
-    tier:"expert",
-    emoji:"🏆", label:"Niveau EXPERT", mascot:"🦁",
+    tier:"expert", emoji:"🏆", label:"Niveau EXPERT", mascot:"🦁",
     color:"#f59e0b", bg:"#fef3c7", border:"#fbbf24", stars:3,
     desc:"Incroyable ! Tu es un vrai expert de la cybersécurité ! Continue comme ça, champion ! 🎉",
-    dashColor:"#059669",
-    dashGrad:"linear-gradient(135deg,#065f46,#059669,#34d399)",
+    dashColor:"#059669", dashGrad:"linear-gradient(135deg,#065f46,#059669,#34d399)",
   };
   if (score >= 5) return {
-    tier:"intermediaire",
-    emoji:"🚀", label:"Niveau INTERMÉDIAIRE", mascot:"🦊",
+    tier:"intermediaire", emoji:"🚀", label:"Niveau INTERMÉDIAIRE", mascot:"🦊",
     color:"#3b82f6", bg:"#dbeafe", border:"#60a5fa", stars:2,
     desc:"Bien joué ! Tu connais beaucoup de choses. Encore un peu d'entraînement et tu seras au top ! 💪",
-    dashColor:"#7c3aed",
-    dashGrad:"linear-gradient(135deg,#5b21b6,#7c3aed,#a78bfa)",
+    dashColor:"#7c3aed", dashGrad:"linear-gradient(135deg,#5b21b6,#7c3aed,#a78bfa)",
   };
   return {
-    tier:"debutant",
-    emoji:"🌱", label:"Niveau DÉBUTANT", mascot:"🐣",
+    tier:"debutant", emoji:"🌱", label:"Niveau DÉBUTANT", mascot:"🐣",
     color:"#22c55e", bg:"#dcfce7", border:"#4ade80", stars:1,
     desc:"Bravo d'avoir essayé ! Chaque champion commence au début. On va apprendre ensemble et tu vas progresser ! 🌈",
-    dashColor:"#ff6b9d",
-    dashGrad:"linear-gradient(135deg,#ff3d7f,#ff6b9d,#ffcce0)",
+    dashColor:"#ff6b9d", dashGrad:"linear-gradient(135deg,#ff3d7f,#ff6b9d,#ffcce0)",
   };
 }
 
@@ -149,6 +145,7 @@ export default function QuizKids() {
   const [selected, setSelected] = useState(null);
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION);
   const [correctFlash, setCorrectFlash] = useState(false);
+  const [saving, setSaving] = useState(false); // ← NOUVEAU : indicateur de sauvegarde
   const intervalRef = useRef(null);
   const navigate = useNavigate();
 
@@ -169,6 +166,50 @@ export default function QuizKids() {
     return () => clearInterval(intervalRef.current);
   }, [phase, endQuiz]);
 
+  // ── SAUVEGARDE EN BDD quand le quiz se termine ────────────────
+  useEffect(() => {
+    if (phase !== "result") return;
+
+    const saveResultsToDB = async () => {
+      const userId = getIdFromToken();
+      if (!userId) {
+        console.warn("Pas de userId dans le token, sauvegarde ignorée");
+        return;
+      }
+
+      setSaving(true);
+      const score = questions.reduce((a,q,i) => a + (answers[i] === q.correct ? 1 : 0), 0);
+      const pct = Math.round((score / questions.length) * 100);
+      const niveau = detectLevel(score, questions.length); // 'debutant' | 'intermediaire' | 'expert'
+
+      // 1) Mettre à jour le niveau de l'utilisateur en BDD
+      const niveauEnum = niveau === 'expert' ? 'EXPERT'
+                       : niveau === 'intermediaire' ? 'INTERMEDIAIRE'
+                       : 'DEBUTANT';
+      await updateUserLevel(niveauEnum);
+
+      // 2) Enregistrer le score en BDD (table 'scores')
+      await saveScore({
+        userId,
+        scoreValue: pct,
+        datePassage: new Date().toISOString(),
+      });
+
+      // 3) Enregistrer chaque réponse en BDD (table 'user_answers')
+      const answersToSave = questions.map((q, i) => ({
+        selectedOption: answers[i] !== undefined ? q.options[answers[i]] : 'Non répondu',
+        isCorrect:      answers[i] === q.correct,
+        competenceType: 'cybersecurite-enfant',
+      }));
+      await saveAnswers({ userId, answers: answersToSave });
+
+      setSaving(false);
+      console.log('✅ Tout enregistré en BDD MySQL');
+    };
+
+    saveResultsToDB();
+  }, [phase]); // se déclenche une seule fois quand phase devient "result"
+
   const handleAnswer = (idx) => {
     if (selected !== null) return;
     setSelected(idx);
@@ -187,7 +228,7 @@ export default function QuizKids() {
   const radius = 28, circ = 2 * Math.PI * radius;
   const dashOffset = circ * (1 - timeLeft / QUIZ_DURATION);
 
-  // ── START ────────────────────────────────────────────────────────────────
+  // ── START ────────────────────────────────────────────────────────
   if (phase === "start") return (
     <>
       <style>{G}</style>
@@ -238,7 +279,7 @@ export default function QuizKids() {
     </>
   );
 
-  // ── QUIZ ─────────────────────────────────────────────────────────────────
+  // ── QUIZ ─────────────────────────────────────────────────────────
   if (phase === "quiz") {
     const q = questions[current];
     const prog = (current / questions.length) * 100;
@@ -320,7 +361,7 @@ export default function QuizKids() {
     );
   }
 
-  // ── RESULT ────────────────────────────────────────────────────────────────
+  // ── RESULT ────────────────────────────────────────────────────────
   return (
     <>
       <style>{G}</style>
@@ -328,6 +369,18 @@ export default function QuizKids() {
         <FloatingEmojis/>
         <div className="glass-kids fu" style={{borderRadius:28,padding:"30px 34px",maxWidth:580,width:"100%",margin:"0 auto",boxShadow:"0 20px 60px rgba(0,0,0,0.08)"}}>
           <LogoBadge/>
+
+          {/* Indicateur de sauvegarde */}
+          {saving && (
+            <div style={{marginBottom:12,padding:"8px 14px",borderRadius:12,background:"rgba(59,130,246,0.1)",border:"2px solid rgba(59,130,246,0.3)",color:"#1d4ed8",fontSize:12,fontWeight:700,textAlign:"center"}}>
+              💾 Enregistrement de tes résultats en base de données...
+            </div>
+          )}
+          {!saving && phase === "result" && (
+            <div style={{marginBottom:12,padding:"8px 14px",borderRadius:12,background:"rgba(34,197,94,0.1)",border:"2px solid rgba(34,197,94,0.3)",color:"#15803d",fontSize:12,fontWeight:700,textAlign:"center"}}>
+              ✅ Résultats enregistrés en base de données !
+            </div>
+          )}
 
           {/* Level card */}
           <div style={{background:level.bg,border:`3px solid ${level.border}`,borderRadius:24,padding:"20px 22px",textAlign:"center",marginBottom:18,boxShadow:`0 8px 30px ${level.color}28`}}>
@@ -377,7 +430,7 @@ export default function QuizKids() {
             })}
           </div>
 
-          {/* ── Dashboard CTA ── */}
+          {/* Dashboard CTA */}
           <div style={{background:`linear-gradient(135deg,${level.dashColor}18,${level.dashColor}08)`,border:`2px solid ${level.dashColor}44`,borderRadius:20,padding:"16px 18px",marginBottom:12,textAlign:"center"}}>
             <div style={{fontSize:"2.2rem",marginBottom:6}}>{level.mascot}</div>
             <div className="fred" style={{fontSize:14,color:"#475569",marginBottom:3}}>
@@ -386,8 +439,6 @@ export default function QuizKids() {
             <div className="nunito" style={{fontSize:12,color:"#94a3b8",fontWeight:700,marginBottom:14}}>
               Tu vas accéder au niveau adapté à tes compétences.
             </div>
-
-            {/* ── BOUTON PRINCIPAL — FIXED ── */}
             <button
               onClick={() => {
                 const lvl = detectLevel(score, questions.length);
@@ -402,11 +453,10 @@ export default function QuizKids() {
                 fontWeight:900, fontSize:16,
                 display:"flex", alignItems:"center", justifyContent:"center", gap:10,
                 boxShadow:`0 8px 24px ${level.dashColor}55`,
-                cursor:"pointer",
-                transition:"all .25s",
+                cursor:"pointer", transition:"all .25s",
               }}
-              onMouseEnter={e => { e.currentTarget.style.transform="scale(1.03) translateY(-2px)"; e.currentTarget.style.boxShadow=`0 14px 32px ${level.dashColor}66`; }}
-              onMouseLeave={e => { e.currentTarget.style.transform="scale(1) translateY(0)"; e.currentTarget.style.boxShadow=`0 8px 24px ${level.dashColor}55`; }}
+              onMouseEnter={e => { e.currentTarget.style.transform="scale(1.03) translateY(-2px)"; }}
+              onMouseLeave={e => { e.currentTarget.style.transform="scale(1) translateY(0)"; }}
             >
               <span style={{fontSize:22}}>{level.mascot}</span>
               Accéder à mon Dashboard !
@@ -414,7 +464,6 @@ export default function QuizKids() {
             </button>
           </div>
 
-          {/* Refaire le quiz */}
           <button
             onClick={() => { setPhase("start"); setCurrent(0); setAnswers({}); setSelected(null); setTimeLeft(QUIZ_DURATION); }}
             style={{width:"100%",padding:"11px",background:"transparent",border:"2px solid #e2e8f0",borderRadius:50,fontSize:13,color:"#94a3b8",fontWeight:700,transition:"all .2s"}}
@@ -423,7 +472,6 @@ export default function QuizKids() {
           >
             🔄 Refaire le quiz
           </button>
-
         </div>
       </div>
     </>

@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import api from "../api/axios";
+import useDashboardBDD from "../hooks/useDashboardBDD";
 
 /* ══════════════════════════════════════════════════════════════════════════════
    DATA — 6 Modules → 24 Cours (Niveau Intermédiaire Professionnel)
@@ -1020,7 +1022,7 @@ function MiniQuiz({ quiz, accent, onComplete }) {
       <div style={{ fontSize: 13, fontWeight: 600, color: passed ? "#34d399" : "#f87171", marginBottom: 4 }}>{passed ? "Quiz validé" : "Score insuffisant"}</div>
       <div style={{ fontSize: 12, color: "var(--text3)", marginBottom: 12 }}>{score}/{total} ({pct}%)</div>
       {passed
-        ? <button className="btn btn-xs" style={{ background: "rgba(52,211,153,.1)", color: "#34d399", border: "1px solid rgba(52,211,153,.2)" }} onClick={onComplete}>Continuer {Ic.arrow("#34d399")}</button>
+        ? <button className="btn btn-xs" style={{ background: "rgba(52,211,153,.1)", color: "#34d399", border: "1px solid rgba(52,211,153,.2)" }} onClick={() => onComplete({ quiz, answers })}>Continuer {Ic.arrow("#34d399")}</button>
         : <button className="btn btn-xs btn-subtle" onClick={() => { setQi(0); setSel(null); setAnswers({}); setPhase("quiz"); }}>Réessayer</button>
       }
     </div>
@@ -1115,7 +1117,7 @@ function SessionQuizView({ session, parcours, onComplete, onBack }) {
         </div>
         <div style={{ display: "flex", gap: 10 }}>
           {passed
-            ? <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={onComplete}>{Ic.arrow()} Continuer</button>
+            ? <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete({ score, total, allQ, answers, passed, sessionTitle: session.title, moduleTitle: parcours.title })}>{Ic.arrow()} Continuer</button>
             : <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => { setQi(0); setSel(null); setAnswers({}); setT(QT); setPhase("quiz"); }}>Réessayer</button>
           }
           <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
@@ -1167,15 +1169,24 @@ function SessionQuizView({ session, parcours, onComplete, onBack }) {
 /* ══════════════════════════════════════════════════════════════════════════════
    SESSION VIEW
 ══════════════════════════════════════════════════════════════════════════════ */
-function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkCours, onMarkCoursQuiz, onSessionQuiz, onBack }) {
+function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkCours, onMarkCoursQuiz, onSessionQuiz, onBack, onCoursConsulted, onMiniQuizPersist }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [showMiniQuiz, setShowMiniQuiz] = useState(false);
   const cours = session.cours[activeIdx];
   const allRead = session.cours.every(c => completedCours.has(c.id));
   const readCount = session.cours.filter(c => completedCours.has(c.id)).length;
 
-  const selectCours = (idx) => { setActiveIdx(idx); setShowMiniQuiz(false); onMarkCours(session.cours[idx].id); };
-  const handleMiniQuizComplete = () => { onMarkCoursQuiz(cours.id); setShowMiniQuiz(false); };
+  const selectCours = (idx) => { setActiveIdx(idx); setShowMiniQuiz(false); onMarkCours(session.cours[idx].id); onCoursConsulted?.({ courseTitle: session.cours[idx].title, sessionTitle: session.title }); };
+  const handleMiniQuizComplete = (payload) => {
+    onMarkCoursQuiz(cours.id);
+    setShowMiniQuiz(false);
+    if (payload?.quiz && payload?.answers) {
+      const questions = payload.quiz.map(q => ({ q: q.q, opts: q.opts, a: q.a }));
+      const total = questions.length;
+      const score = questions.reduce((a, q, i) => a + (payload.answers[i] === q.a ? 1 : 0), 0);
+      onMiniQuizPersist?.({ sessionTitle: session.title, courseTitle: cours.title, questions, answersObj: payload.answers, score, total });
+    }
+  };
 
   return (
     <div className="au" style={{ maxWidth: 980, margin: "0 auto" }}>
@@ -1350,6 +1361,21 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
   const [expandedParcours, setExpandedParcours] = useState(new Set([0]));
   const [showProfile, setShowProfile] = useState(false);
   const [activeNav, setActiveNav] = useState("dash");
+  const { enrollInSession, onCoursConsulted, onSessionComplete } = useDashboardBDD({ profil: "PROFESSIONNEL", niveau: "INTERMEDIAIRE" });
+  const [backendSessionIdByOrdre, setBackendSessionIdByOrdre] = useState({});
+
+  useEffect(() => {
+    api.get("/api/sessions?niveau=INTERMEDIAIRE&profil=PROFESSIONNEL")
+      .then(res => {
+        const list = Array.isArray(res.data) ? res.data : [];
+        const map = {};
+        for (const s of list) {
+          if (s?.ordre != null && s?.id != null) map[s.ordre] = s.id;
+        }
+        setBackendSessionIdByOrdre(map);
+      })
+      .catch(() => {});
+  }, []);
 
   const completedCoursCount = [...completedCours].length;
   const earnedBadgesCount = [1,2,3,5,7,TOTAL_SESSIONS].filter(t => completedSessions.size >= t).length;
@@ -1376,7 +1402,39 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
   const go = (s, pIdx = null, sessionId = null) => setView({ s, pIdx, sessionId });
   const currentP = view.pIdx !== null ? PARCOURS[view.pIdx] : null;
   const currentS = currentP ? currentP.sessions.find(s => s.id === view.sessionId) : null;
-  const completeSession = () => { setCompletedSessions(p => { const n = new Set(p); n.add(view.sessionId); return n; }); go("dash"); };
+
+  const flatSessionIndex = useMemo(() => {
+    if (!view.sessionId) return -1;
+    let idx = 0;
+    for (const p of PARCOURS) {
+      for (const s of p.sessions) {
+        if (s.id === view.sessionId) return idx;
+        idx++;
+      }
+    }
+    return -1;
+  }, [view.sessionId]);
+
+  useEffect(() => {
+    if (view.s !== "session" || flatSessionIndex < 0) return;
+    const backendId = backendSessionIdByOrdre?.[flatSessionIndex + 1];
+    if (backendId != null) enrollInSession(backendId);
+  }, [view.s, view.sessionId, flatSessionIndex, backendSessionIdByOrdre, enrollInSession]);
+
+  const completeSessionQuiz = (payload) => {
+    setCompletedSessions(p => { const n = new Set(p); n.add(view.sessionId); return n; });
+    go("dash");
+    if (payload?.passed && payload?.answers && payload?.allQ) {
+      const questions = payload.allQ.map(qq => ({ q: qq.q, opts: qq.opts, a: qq.a }));
+      onSessionComplete({
+        sessionTitle: `${payload.moduleTitle} — ${payload.sessionTitle}`,
+        questions,
+        answersObj: payload.answers,
+        score: payload.score,
+        total: payload.total,
+      });
+    }
+  };
   const markCours = id => setCompletedCours(p => { const n = new Set(p); n.add(id); return n; });
   const markCoursQuiz = id => setCoursQuizDone(p => { const n = new Set(p); n.add(id); return n; });
   const toggleExpand = id => setExpandedParcours(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -1727,6 +1785,8 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                 onMarkCours={markCours} onMarkCoursQuiz={markCoursQuiz}
                 onSessionQuiz={() => go("sessquiz", view.pIdx, view.sessionId)}
                 onBack={() => go("dash")}
+                onCoursConsulted={onCoursConsulted}
+                onMiniQuizPersist={onSessionComplete}
               />
             )}
 
@@ -1739,7 +1799,7 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                     {currentS.cours.reduce((a, c) => a + c.quiz.length, 0)} questions · 90s · Seuil 60%
                   </span>
                 </div>
-                <SessionQuizView session={currentS} parcours={currentP} onComplete={completeSession} onBack={() => go("session", view.pIdx, view.sessionId)} />
+                <SessionQuizView session={currentS} parcours={currentP} onComplete={completeSessionQuiz} onBack={() => go("session", view.pIdx, view.sessionId)} />
               </>
             )}
           </main>

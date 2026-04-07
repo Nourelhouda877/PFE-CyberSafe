@@ -17,16 +17,22 @@ const ChevronRight = ({ className }) => (
 export default function SignUp() {
   const navigate = useNavigate();
 
-  const [fullName, setFullName]   = useState('');
-  const [email, setEmail]         = useState('');
-  const [password, setPassword]   = useState('');
-  const [confirm, setConfirm]     = useState('');
-  const [profil, setProfil]       = useState('ENFANT');
-  const [profession, setProfession] = useState('');
-  const [age, setAge]             = useState('');
-  const [loading, setLoading]     = useState(false);
-  const [error, setError]         = useState(null);
-  const [success, setSuccess]     = useState(null);
+  const [fullName, setFullName]       = useState('');
+  const [email, setEmail]             = useState('');
+  const [password, setPassword]       = useState('');
+  const [confirm, setConfirm]         = useState('');
+  const [profil, setProfil]           = useState('ENFANT');
+  const [profession, setProfession]   = useState('');
+  const [age, setAge]                 = useState('');
+  const [loading, setLoading]         = useState(false);
+  const [error, setError]             = useState(null);
+  const [success, setSuccess]         = useState(null);
+
+  // OAuth popup
+  const [oauthProvider, setOauthProvider]     = useState(null);
+  const [oauthProfil, setOauthProfil]         = useState('ENFANT');
+  const [oauthAge, setOauthAge]               = useState('');
+  const [oauthProfession, setOauthProfession] = useState('');
 
   const validate = () => {
     if (!fullName.trim()) return 'Le nom complet est requis.';
@@ -61,12 +67,8 @@ export default function SignUp() {
       const token = res.data.accessToken;
 
       if (token) localStorage.setItem('accessToken', token);
-
-      // ── SIGNUP : effacer userLevel pour forcer le passage par le quiz ──
       localStorage.removeItem('userLevel');
 
-      // ── Sauvegarder le nom tout de suite (avant appel /api/users/me) ──
-      // Le dashboard affichera le bon prénom dès la première visite
       const nameParts = fullName.trim().split(' ');
       const prenom = nameParts[0] || '';
       const nom    = nameParts.slice(1).join(' ') || '';
@@ -76,10 +78,9 @@ export default function SignUp() {
       setSuccess("Inscription réussie — redirection vers le quiz...");
 
       setTimeout(() => {
-        // Rediriger vers le bon quiz selon le profil
-        if (profil === 'ENFANT')          navigate('/EnfantQuiz');
+        if (profil === 'ENFANT')             navigate('/EnfantQuiz');
         else if (profil === 'PROFESSIONNEL') navigate('/ProfessionalQuiz');
-        else                               navigate('/profile');
+        else                                 navigate('/profile');
       }, 800);
 
     } catch (err) {
@@ -88,9 +89,9 @@ export default function SignUp() {
         setError("Network error: impossible de contacter le serveur.");
       } else {
         const data = err?.response?.data;
-        const msg = typeof data === 'string' 
-       ? data 
-       : data?.message || data?.error || err.message || "Erreur lors de l'inscription";
+        const msg = typeof data === 'string'
+          ? data
+          : data?.message || data?.error || err.message || "Erreur lors de l'inscription";
         setError(msg);
       }
     } finally {
@@ -100,12 +101,26 @@ export default function SignUp() {
 
   const handleOAuth = (provider) => {
     setError(null);
-    try {
-      const base = api.defaults.baseURL || '';
-      window.location.href = `${base}/oauth2/authorization/${provider}`;
-    } catch (e) {
-      setError('Impossible de démarrer OAuth: ' + e.message);
+    setOauthProvider(provider);
+  };
+
+  const handleOAuthConfirm = () => {
+    if (oauthProfil === 'ENFANT' && (!oauthAge || isNaN(parseInt(oauthAge)) || parseInt(oauthAge) <= 0)) {
+      setError("L'âge valide est requis.");
+      return;
     }
+    if (oauthProfil === 'PROFESSIONNEL' && !oauthProfession.trim()) {
+      setError("La profession est requise.");
+      return;
+    }
+    setError(null);
+
+    localStorage.setItem('oauthProfil', oauthProfil);
+    localStorage.setItem('oauthAge', oauthAge);
+    localStorage.setItem('oauthProfession', oauthProfession);
+
+    const base = api.defaults.baseURL || '';
+    window.location.href = `${base}/oauth2/authorization/${oauthProvider}`;
   };
 
   return (
@@ -127,6 +142,62 @@ export default function SignUp() {
         .glass-morphism{background:rgba(255,255,255,0.05);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,0.1);}
         .gradient-text{background:linear-gradient(135deg,#3b82f6,#8b5cf6,#ec4899);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
       `}</style>
+
+      {/* OAuth Popup */}
+      {oauthProvider && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+          <div className="glass-morphism rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-white/20">
+            <h3 className="text-lg font-bold orbitron text-white mb-1 text-center">
+              Connexion avec {oauthProvider === 'google' ? '🔵 Google' : '🔷 Facebook'}
+            </h3>
+            <p className="text-xs text-gray-400 text-center mb-4">
+              Quelques informations supplémentaires
+            </p>
+
+            {error && (
+              <div className="mb-3 p-2 rounded-lg bg-red-500/20 border border-red-500/50 text-red-300 text-xs">{error}</div>
+            )}
+
+            <div className="mb-3">
+              <label className="block text-xs font-semibold text-gray-200 mb-1">Profil</label>
+              <select value={oauthProfil} onChange={e => setOauthProfil(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-white/10 border border-white/20 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="ENFANT" className="bg-slate-800">👶 Enfant</option>
+                <option value="PROFESSIONNEL" className="bg-slate-800">👨‍💼 Professionnel</option>
+              </select>
+            </div>
+
+            {oauthProfil === 'ENFANT' && (
+              <div className="mb-3">
+                <label className="block text-xs font-semibold text-gray-200 mb-1">Âge</label>
+                <input value={oauthAge} onChange={e => setOauthAge(e.target.value)}
+                  placeholder="Ex: 10" type="number"
+                  className="w-full px-3 py-2 rounded-lg bg-white/10 border border-white/20 text-white placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+              </div>
+            )}
+
+            {oauthProfil === 'PROFESSIONNEL' && (
+              <div className="mb-3">
+                <label className="block text-xs font-semibold text-gray-200 mb-1">Profession</label>
+                <input value={oauthProfession} onChange={e => setOauthProfession(e.target.value)}
+                  placeholder="Ingénieur sécurité"
+                  className="w-full px-3 py-2 rounded-lg bg-white/10 border border-white/20 text-white placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+              </div>
+            )}
+
+            <div className="flex gap-2 mt-4">
+              <button onClick={() => { setOauthProvider(null); setError(null); }}
+                className="flex-1 py-2 rounded-lg border border-white/20 text-gray-300 text-sm hover:bg-white/10 transition-all">
+                Annuler
+              </button>
+              <button onClick={handleOAuthConfirm}
+                className="flex-1 py-2 rounded-lg bg-gradient-to-r from-blue-500 to-purple-600 text-white font-bold text-sm hover:scale-105 transition-all">
+                Continuer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute inset-0 grid-pattern opacity-30"></div>
@@ -150,7 +221,7 @@ export default function SignUp() {
               </div>
             </div>
 
-            {error && (
+            {error && !oauthProvider && (
               <div className="mb-4 p-3 rounded-lg bg-red-500/20 border border-red-500/50 text-red-300 text-xs">{error}</div>
             )}
             {success && (
