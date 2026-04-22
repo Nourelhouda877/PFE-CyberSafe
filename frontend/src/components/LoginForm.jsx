@@ -22,71 +22,48 @@ export default function LoginForm() {
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
+  e.preventDefault();
+  setError(null);
+  setLoading(true);
 
-    try {
-      // ── Essayer d'abord le login admin (/auth/admin/login) ────────────
-      // Puis fallback sur le login normal (/auth/login)
-      let token = null;
-      let isAdmin = false;
+  try {
+    // ── Login normal uniquement ──────────────────────────────────
+    const res = await api.post('/auth/login', { email, password });
+    const token = res.data?.accessToken || res.data?.token;
 
-      try {
-        const adminRes = await api.post('/auth/admin/login', { email, password });
-        if (adminRes.data?.token) {
-          token = adminRes.data.token;
-          isAdmin = true;
-        }
-      } catch (adminErr) {
-        // Pas un admin → essayer login normal
-        const res = await api.post('/auth/login', { email, password });
-        token = res.data?.accessToken || res.data?.token;
-      }
-
-      if (!token || typeof token !== 'string') {
-        throw new Error('Token invalide reçu du serveur.');
-      }
-
-      // ── Si admin (via /auth/admin/login) ─────────────────────────────
-      if (isAdmin) {
-        localStorage.setItem('adminToken', token);
-        localStorage.setItem('adminEmail', email);
-        // Effacer l'ancien token user pour éviter les conflits
-        localStorage.removeItem('accessToken');
-        navigate('/admin/dashboard');
-        return;
-      }
-
-      // ── Login normal (user/professionnel/enfant) ──────────────────────
-      localStorage.setItem('accessToken', token);
-
-      const parsed = getUserFromToken();
-      if (!parsed) throw new Error('Impossible de lire les infos du token.');
-
-      localStorage.setItem('user', JSON.stringify(parsed));
-
-      // Si le token JWT contient role=ADMIN (admin dans users table)
-      if (parsed.role === 'ADMIN') {
-        localStorage.setItem('adminToken', token);
-        localStorage.setItem('adminEmail', parsed.email || email);
-        navigate('/admin/dashboard');
-        return;
-      }
-
-      if (parsed.niveau) {
-        localStorage.setItem('userLevel', parsed.niveau.toLowerCase());
-      }
-
-      navigate(getLevelRoute(parsed.role));
-
-    } catch (err) {
-      console.error('Login error:', err);
-      setError(err.response?.data?.message || err.message || 'Email ou mot de passe incorrect');
-    } finally {
-      setLoading(false);
+    if (!token || typeof token !== 'string') {
+      throw new Error('Token invalide reçu du serveur.');
     }
-  };
+
+    localStorage.setItem('accessToken', token);
+
+    const parsed = getUserFromToken();
+    if (!parsed) throw new Error('Impossible de lire les infos du token.');
+
+    localStorage.setItem('user', JSON.stringify(parsed));
+
+    // ── Admin dans la table users ────────────────────────────────
+    if (parsed.role === 'ADMIN') {
+      localStorage.setItem('adminToken', token);
+      localStorage.setItem('adminEmail', parsed.email || email);
+      navigate('/admin/dashboard');
+      return;
+    }
+
+    // ── User normal : ENFANT ou PROFESSIONNEL ────────────────────
+    if (parsed.niveau) {
+      localStorage.setItem('userLevel', parsed.niveau.toLowerCase());
+    }
+
+    navigate(getLevelRoute(parsed.role));
+
+  } catch (err) {
+    console.error('Login error:', err);
+    setError(err.response?.data?.message || err.message || 'Email ou mot de passe incorrect');
+  } finally {
+    setLoading(false);
+  }
+};
 
   const handleOAuth = (provider) => {
     // Tell the backend this is a LOGIN attempt (user must already exist)

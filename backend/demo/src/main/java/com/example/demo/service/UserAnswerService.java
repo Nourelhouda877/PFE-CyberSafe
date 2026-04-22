@@ -8,6 +8,11 @@ import org.springframework.stereotype.Service;
 
 import com.example.demo.entity.UserAnswer;
 import com.example.demo.repository.UserAnswerRepository;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
 
 @Service
 public class UserAnswerService {
@@ -20,6 +25,14 @@ public class UserAnswerService {
 
     // ── Sauvegarder une réponse ──
     public UserAnswer saveAnswer(UserAnswer answer){
+        // ✅ Copier automatiquement le competenceTag depuis la question
+        if (answer.getCompetenceType() == null && answer.getQuestion() != null 
+            && answer.getQuestion().getCompetenceTag() != null) {
+            answer.setCompetenceType(answer.getQuestion().getCompetenceTag());
+        }
+        if (answer.getDateAnswered() == null) {
+            answer.setDateAnswered(LocalDateTime.now());
+        }
         return userAnswerRepository.save(answer);
     }
 

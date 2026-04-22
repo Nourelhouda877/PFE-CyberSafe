@@ -1,11 +1,10 @@
 // src/services/QuizService.js
 // CORRIGÉ : utilise l'axios centralisé avec token JWT
-// AJOUTÉ  : saveScore() et saveAnswers() pour enregistrer en BDD MySQL
+// AJOUTÉ  : saveScore(), saveAnswers(), getRecommendations()
 
 import api from '../api/axios';
 
 // ── Sauvegarde du score en BDD ────────────────────────────────────
-// Appelle POST /api/scores → table 'scores' dans basedepfee
 export async function saveScore({ userId, quizId, scoreValue, datePassage }) {
   try {
     const body = {
@@ -13,9 +12,7 @@ export async function saveScore({ userId, quizId, scoreValue, datePassage }) {
       datePassage: datePassage || new Date().toISOString(),
       user: { id: userId },
     };
-    // quizId est optionnel (les quiz du frontend n'ont pas d'ID BDD pour l'instant)
     if (quizId) body.quiz = { id: quizId };
-
     const res = await api.post('/api/scores', body);
     console.log('✅ Score enregistré en BDD:', res.data);
     return res.data;
@@ -25,9 +22,8 @@ export async function saveScore({ userId, quizId, scoreValue, datePassage }) {
   }
 }
 
-// ── Sauvegarde des réponses en BDD ───────────────────────────────
-// Appelle POST /api/user-answers → table 'user_answers' dans basedepfee
-// answers = [{ questionText, selectedOption, isCorrect, competenceType }]
+// ── Sauvegarde des réponses en BDD ────────────────────────────────
+// answers = [{ questionId, selectedOption, isCorrect, competenceType }]
 export async function saveAnswers({ userId, answers }) {
   const saved = [];
   for (const ans of answers) {
@@ -35,31 +31,43 @@ export async function saveAnswers({ userId, answers }) {
       const body = {
         selectedOption: ans.selectedOption,
         isCorrect:      ans.isCorrect,
-        competenceType: ans.competenceType || 'general',
+        // ✅ IMPORTANT : utilise competenceType (= competenceTag de la question BDD)
+        competenceType: ans.competenceType || ans.competenceTag || 'general',
         dateAnswered:   new Date().toISOString(),
         user:           { id: userId },
-        // question: { id: ans.questionId } // à activer quand les questions viennent de la BDD
       };
+      // Si la question vient de la BDD, inclure l'ID
+      if (ans.questionId) body.question = { id: ans.questionId };
+
       const res = await api.post('/api/user-answers', body);
       saved.push(res.data);
     } catch (err) {
       console.error('❌ Erreur saveAnswer:', err.response?.data || err.message);
     }
   }
-  console.log(`✅ ${saved.length}/${answers.length} réponses enregistrées en BDD`);
+  console.log(`✅ ${saved.length}/${answers.length} réponses enregistrées`);
   return saved;
 }
 
 // ── Mise à jour du niveau utilisateur ────────────────────────────
-// Appelle POST /api/users/level → met à jour User.niveau en BDD
 export async function updateUserLevel(niveauEnum) {
-  // niveauEnum = 'DEBUTANT' | 'INTERMEDIAIRE' | 'EXPERT'
   try {
     const res = await api.post('/api/users/level', { niveau: niveauEnum });
     console.log('✅ Niveau mis à jour en BDD:', niveauEnum);
     return res.data;
   } catch (err) {
     console.error('❌ Erreur updateUserLevel:', err.response?.data || err.message);
+    return null;
+  }
+}
+
+// ── Récupération des recommandations IA ──────────────────────────
+export async function getRecommendations(userId) {
+  try {
+    const res = await api.get(`/api/recommendations/${userId}`);
+    return res.data;
+  } catch (err) {
+    console.error('❌ Erreur getRecommendations:', err.response?.data || err.message);
     return null;
   }
 }

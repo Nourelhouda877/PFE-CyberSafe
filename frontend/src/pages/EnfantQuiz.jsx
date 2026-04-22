@@ -1,6 +1,7 @@
 // src/pages/EnfantQuiz.jsx
 // CORRIGÉ : enregistre score + réponses en BDD MySQL (table scores + user_answers)
-
+// Ajoutez cette ligne avec les autres imports en haut
+import QuizRecommendations from '../components/QuizRecommendations';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { getLevelRoute, detectLevel } from '../utils/levelRoute';
 import { getUserFromToken, getIdFromToken } from '../utils/token';
@@ -146,6 +147,7 @@ export default function QuizKids() {
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION);
   const [correctFlash, setCorrectFlash] = useState(false);
   const [saving, setSaving] = useState(false); // ← NOUVEAU : indicateur de sauvegarde
+  const [showReco, setShowReco] = useState(false);
   const intervalRef = useRef(null);
   const navigate = useNavigate();
 
@@ -433,9 +435,23 @@ export default function QuizKids() {
           {/* Dashboard CTA */}
           <div style={{background:`linear-gradient(135deg,${level.dashColor}18,${level.dashColor}08)`,border:`2px solid ${level.dashColor}44`,borderRadius:20,padding:"16px 18px",marginBottom:12,textAlign:"center"}}>
             <div style={{fontSize:"2.2rem",marginBottom:6}}>{level.mascot}</div>
-            <div className="fred" style={{fontSize:14,color:"#475569",marginBottom:3}}>
-              Ton dashboard t'attend !
-            </div>
+            {showReco && (
+  <QuizRecommendations
+    userId={getIdFromToken()}
+    profil="ENFANT"
+    onClose={() => navigate(getLevelRoute(getUserFromToken()?.role ?? 'ENFANT'))}
+  />
+)}
+
+{!showReco && (
+  <button
+    onClick={() => setShowReco(true)}
+    className="cbtn-kids"
+    style={{ padding:'14px 32px', fontSize:'1rem', marginTop:16 }}
+  >
+    📊 Voir mon bilan cyber !
+  </button>
+)}
             <div className="nunito" style={{fontSize:12,color:"#94a3b8",fontWeight:700,marginBottom:14}}>
               Tu vas accéder au niveau adapté à tes compétences.
             </div>
