@@ -25,7 +25,16 @@ public class Score {
     private Double score;
 
     private LocalDateTime datePassage;
+    private String label;
 
+    private Long sessionId;
+
+// + getters/setters correspondants
+   public String getLabel() { return label; }
+   public void setLabel(String label) { this.label = label; }
+
+   public Long getSessionId() { return sessionId; }
+    public void setSessionId(Long sessionId) { this.sessionId = sessionId; }
     // Score * ---- 1 User
     @ManyToOne
     @JoinColumn(name = "user_id")

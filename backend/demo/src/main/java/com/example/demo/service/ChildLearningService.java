@@ -92,7 +92,7 @@ public class ChildLearningService {
         List<String> recommendedSessions = generateChildAIRecommendations(competenceScores, answers);
 
         // ===== Optional Sessions =====
-        List<Session> optionalSessions = sessionRepository.findByTypeUserAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
+        List<Session> optionalSessions = sessionRepository.findByProfilAndNiveauOrderByOrdre(user.getProfil(), user.getNiveau());
         List<String> optionalTitles = optionalSessions.stream().map(Session::getTitle).collect(Collectors.toList());
 
         // ===== AI Feedback =====

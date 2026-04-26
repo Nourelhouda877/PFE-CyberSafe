@@ -3,6 +3,8 @@ package com.example.demo.repository;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.example.demo.entity.Session;
@@ -14,6 +16,11 @@ public interface SessionRepository extends JpaRepository<Session, Long> {
 
     // Find sessions by user type and level, ordered by 'ordre'
     List<Session> findByProfilAndNiveauOrderByOrdre(Profil profil, Niveau niveau);
+
+    // Find sessions by niveau and profil
+    // @Query("SELECT s FROM Session s WHERE s.niveau = :niveau AND s.profil = :profil")
+    // List<Session> findByNiveauAndProfil(@Param("niveau") Niveau niveau, @Param("profil") Profil profil);
+     List<Session> findByNiveauAndProfil(Niveau niveau, Profil profil);
 
 }
 

@@ -11,9 +11,13 @@ const Shield = ({ className }) => (
 );
 
 export default function LoginForm() {
+  // Read error from URL query param (e.g. after failed Google OAuth)
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlError = urlParams.get('error');
+  const errorMessages = { not_registered: "Aucun compte trouv00e9 pour cet email Google. Veuillez d'abord vous inscrire." };
+  const [error, setError] = useState(urlError ? (errorMessages[urlError] || 'Erreur de connexion Google.') : null);
   const [email, setEmail]       = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError]       = useState(null);
   const [loading, setLoading]   = useState(false);
   const navigate = useNavigate();
 
@@ -55,6 +59,9 @@ export default function LoginForm() {
   };
 
   const handleOAuth = (provider) => {
+    // Tell the backend this is a LOGIN attempt (user must already exist)
+    document.cookie = 'oauth_mode=login; path=/; max-age=300; SameSite=Lax';
+    document.cookie = 'oauth_role=; path=/; max-age=0'; // clear role cookie
     const base = api.defaults.baseURL || '';
     window.location.href = `${base}/oauth2/authorization/${provider}`;
   };

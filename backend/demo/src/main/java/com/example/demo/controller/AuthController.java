@@ -28,17 +28,14 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest request) {
+        // Les exceptions sont gérées par GlobalExceptionHandler
         return ResponseEntity.ok(authService.login(request));
     }
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
-        try {
-            return ResponseEntity.ok(authService.register(request));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest()
-                   .body(new ApiResponse(false, e.getMessage()));
-        }
+        // Les exceptions RuntimeException sont gérées par GlobalExceptionHandler
+        return ResponseEntity.ok(authService.register(request));
     }
 
     @PostMapping("/forgot-password")
@@ -47,8 +44,7 @@ public class AuthController {
             passwordResetService.createToken(request.getEmail());
             return ResponseEntity.ok(new ApiResponse(true, "Code de vérification envoyé à votre email"));
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest()
-                   .body(new ApiResponse(false, e.getMessage()));
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
         }
     }
 
@@ -58,8 +54,7 @@ public class AuthController {
             passwordResetService.verifyResetCode(request);
             return ResponseEntity.ok(new ApiResponse(true, "Mot de passe réinitialisé avec succès"));
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest()
-                   .body(new ApiResponse(false, e.getMessage()));
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
         }
     }
 
@@ -70,8 +65,7 @@ public class AuthController {
             passwordResetService.resetPassword(token, request);
             return ResponseEntity.ok(new ApiResponse(true, "Mot de passe réinitialisé avec succès"));
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest()
-                   .body(new ApiResponse(false, e.getMessage()));
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
         }
     }
 }

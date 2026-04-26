@@ -64,6 +64,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/professional/**").hasRole("PROFESSIONNEL")
                 // only children may access enfant-specific APIs
                 .requestMatchers("/api/enfant/**").hasRole("ENFANT")
+                // ✅ FIX: Les endpoints pro/progression nécessitent une auth (avant le permitAll sessions)
+                .requestMatchers("/api/sessions/pro/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/sessions/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/cours/**").permitAll()
                 // any other /api path simply requires authentication
