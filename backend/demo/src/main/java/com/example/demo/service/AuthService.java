@@ -79,13 +79,15 @@ public class AuthService {
         User user = new User();
         user.setEmail(request.getEmail());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setNom(request.getNom());
-        // ✅ dateCrea gérée par @PrePersist dans User — plus besoin de la définir ici
-        // Mais on peut aussi la définir explicitement pour être cohérent avec les logs
+        user.setPrenom(request.getPrenom() != null ? request.getPrenom() : "");
+        user.setNom(request.getNom() != null ? request.getNom() : "");
+        user.setAge(request.getAge());
+        user.setNiveau(request.getNiveau());
+        user.setProfession(request.getProfession());
+        user.setProfil(request.getProfil());
+        user.setRole(request.getRole());
         user.setDateCrea(LocalDateTime.now());
         user.setProvider("LOCAL");
-        user.setProfil(profil);
-        user.setRole(role);
 
         // ── NEVER assign niveau at registration: quiz determines it ──────────
         // user.setNiveau(...) intentionally omitted

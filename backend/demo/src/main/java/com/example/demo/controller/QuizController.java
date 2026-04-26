@@ -23,7 +23,7 @@ import com.example.demo.repository.UserRepository;
 import com.example.demo.service.QuizService;
 
 @RestController
-@RequestMapping("/api/quiz")
+@RequestMapping("/api")
 public class QuizController {
 
     @Autowired

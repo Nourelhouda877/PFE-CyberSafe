@@ -17,6 +17,7 @@ public class UserProfileResponse {
     private String role;
     private String profil;
     private String niveau;
+    private Integer age;
     private Integer quizCompleted;
     private Double score;
     private Integer progression;
@@ -47,6 +48,7 @@ public class UserProfileResponse {
 
         r.setEmail(user.getEmail());
         r.setProfession(user.getProfession());
+        r.setAge(user.getAge());
         r.setRole(user.getRole() != null ? user.getRole().name() : null);
         r.setProfil(user.getProfil() != null ? user.getProfil().name() : null);
         r.setNiveau(user.getNiveau() != null ? user.getNiveau().name() : null);
@@ -68,6 +70,9 @@ public class UserProfileResponse {
 
     public String getProfession() { return profession; }
     public void setProfession(String profession) { this.profession = profession; }
+
+    public Integer getAge() { return age; }
+    public void setAge(Integer age) { this.age = age; }
 
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }

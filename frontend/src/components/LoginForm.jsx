@@ -27,12 +27,38 @@ export default function LoginForm() {
     setLoading(true);
 
     try {
-      const res = await api.post('/auth/login', { email, password });
-      const token = res.data?.accessToken || res.data?.token;
+      // ── Essayer d'abord le login admin (/auth/admin/login) ────────────
+      // Puis fallback sur le login normal (/auth/login)
+      let token = null;
+      let isAdmin = false;
+
+      try {
+        const adminRes = await api.post('/auth/admin/login', { email, password });
+        if (adminRes.data?.token) {
+          token = adminRes.data.token;
+          isAdmin = true;
+        }
+      } catch (adminErr) {
+        // Pas un admin → essayer login normal
+        const res = await api.post('/auth/login', { email, password });
+        token = res.data?.accessToken || res.data?.token;
+      }
+
       if (!token || typeof token !== 'string') {
         throw new Error('Token invalide reçu du serveur.');
       }
 
+      // ── Si admin (via /auth/admin/login) ─────────────────────────────
+      if (isAdmin) {
+        localStorage.setItem('adminToken', token);
+        localStorage.setItem('adminEmail', email);
+        // Effacer l'ancien token user pour éviter les conflits
+        localStorage.removeItem('accessToken');
+        navigate('/admin/dashboard');
+        return;
+      }
+
+      // ── Login normal (user/professionnel/enfant) ──────────────────────
       localStorage.setItem('accessToken', token);
 
       const parsed = getUserFromToken();
@@ -40,19 +66,23 @@ export default function LoginForm() {
 
       localStorage.setItem('user', JSON.stringify(parsed));
 
-      // ── FIX PRINCIPAL : lire le niveau depuis le token JWT ────────────
-      // Le backend envoie niveau: 'DEBUTANT' | 'INTERMEDIAIRE' | 'EXPERT'
-      // On le sauvegarde en localStorage pour que getLevelRoute() le trouve
+      // Si le token JWT contient role=ADMIN (admin dans users table)
+      if (parsed.role === 'ADMIN') {
+        localStorage.setItem('adminToken', token);
+        localStorage.setItem('adminEmail', parsed.email || email);
+        navigate('/admin/dashboard');
+        return;
+      }
+
       if (parsed.niveau) {
         localStorage.setItem('userLevel', parsed.niveau.toLowerCase());
       }
 
-      // Maintenant getLevelRoute() trouvera userLevel → dashboard direct
       navigate(getLevelRoute(parsed.role));
 
     } catch (err) {
       console.error('Login error:', err);
-      setError(err.response?.data?.message || err.message || 'Échec de la connexion');
+      setError(err.response?.data?.message || err.message || 'Email ou mot de passe incorrect');
     } finally {
       setLoading(false);
     }

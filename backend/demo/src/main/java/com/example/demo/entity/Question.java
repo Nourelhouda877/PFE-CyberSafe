@@ -3,6 +3,7 @@ package com.example.demo.entity;
 import java.util.List;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -29,7 +30,7 @@ public class Question {
     @JoinColumn(name = "quiz_id")
     private Quiz quiz;
 
-    @OneToMany(mappedBy = "question", cascade = jakarta.persistence.CascadeType.ALL)
+    @OneToMany(mappedBy = "question", cascade = jakarta.persistence.CascadeType.ALL, fetch = FetchType.EAGER)
     private List<Option> options;
 
     @OneToMany(mappedBy = "question")

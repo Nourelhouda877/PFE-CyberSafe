@@ -205,7 +205,7 @@ function CourseQuiz({ quizData, onDone, color }) {
 
 // ── Quiz général (session + final) ─────────────────────────────
 // questions : tableau BDD [{id, questionText, options:[{id,optionText,isCorrect}]}]
-function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title }) {
+function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title, alwaysAllowContinue = false }) {
   const [qi, setQi] = useState(0);
   const [sel, setSel] = useState(null);
   const [answers, setAnswers] = useState({});   // { qi: { optionId, isCorrect } }
@@ -251,7 +251,9 @@ function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title })
       <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
         {passed
           ? <button onClick={() => onDone(score, total, answers)} style={gBtn(color)}>🌟 Valider!</button>
-          : <button onClick={() => { setQi(0); setSel(null); setAnswers({}); setT(timePerQ); setPhase("quiz"); }} style={gBtn("#f59e0b")}>🔄 Réessayer!</button>}
+          : alwaysAllowContinue
+            ? <button onClick={() => onDone(score, total, answers)} style={gBtn(color)}>➜ Continuer quand même</button>
+            : <button onClick={() => { setQi(0); setSel(null); setAnswers({}); setT(timePerQ); setPhase("quiz"); }} style={gBtn("#f59e0b")}>🔄 Réessayer!</button>}
         <button onClick={onBack} style={{ ...gBtn(color), background: "transparent", border: `2px solid ${color}`, color, boxShadow: "none" }}>Retour</button>
       </div>
     </div>
@@ -312,21 +314,21 @@ function GamePwd({ onDone, color }) {
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
   const check = (v) => { const ok = items[step].good === v; setFb(ok ? "✅ Bien!" : "❌ Raté!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 700); };
   if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Fort ou Faible? 💪</div>{fb && <div style={{ fontSize: "1.4rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px 24px", background: `${color}18`, borderRadius: 16, border: `2px dashed ${color}`, fontSize: "1.5rem", fontWeight: 900, letterSpacing: 3, marginBottom: 14 }}>{items[step].pw}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#10b981")}>💪 Fort!</button><button onClick={() => check(false)} style={gBtn("#f87171")}>😬 Faible!</button></div></div>);
+  return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Fort ou Faible? 💪</div>{fb && <div style={{ fontSize: "1.4rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px 24px", background: `${color}18`, borderRadius: 16, border: `2px dashed ${color}`, fontSize: "1.5rem", fontWeight: 900, letterSpacing: 3, marginBottom: 14, color: "#333" }}>{items[step].pw}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#10b981")}>💪 Fort!</button><button onClick={() => check(false)} style={gBtn("#f87171")}>😬 Faible!</button></div></div>);
 }
 function GameVF({ onDone, color }) {
   const items = [{ q: "Un site dit 'Tu as gagné un iPhone!'", safe: false }, { q: "Le 🔒 apparaît dans la barre", safe: true }, { q: "Un email demande ton mot de passe", safe: false }, { q: "Tu vas sur le site de ton école", safe: true }, { q: "Un inconnu te demande ton adresse", safe: false }];
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
   const check = (v) => { const ok = v === items[step].safe; setFb(ok ? "✅ Correct!" : "⚠️ Attention!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
   if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Sûr ou Dangereux?</div>{fb && <div style={{ fontSize: "1.3rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px", background: `${color}15`, borderRadius: 14, border: `2px dashed ${color}`, fontSize: "0.95rem", fontWeight: 700, marginBottom: 14, lineHeight: 1.5 }}>{items[step].q}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#10b981")}>✅ Sûr!</button><button onClick={() => check(false)} style={gBtn("#f87171")}>⚠️ Danger!</button></div></div>);
+  return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Sûr ou Dangereux?</div>{fb && <div style={{ fontSize: "1.3rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px", background: `${color}15`, borderRadius: 14, border: `2px dashed ${color}`, fontSize: "0.95rem", fontWeight: 700, marginBottom: 14, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#10b981")}>✅ Sûr!</button><button onClick={() => check(false)} style={gBtn("#f87171")}>⚠️ Danger!</button></div></div>);
 }
 function GameDetective({ onDone, color }) {
   const items = [{ q: "Quel email est suspect?", opts: ["contact@gouvernement.fr", "support@g0vernement-urgent.tk", "info@mairie.fr", "admin@finances.gouv.fr"], a: 1 }, { q: "Quelle URL est sûre?", opts: ["http://paypal-securite.com", "https://www.paypal.com", "paypal.hackme.ru", "paypal-verify.xyz"], a: 1 }, { q: "Quel message est du phishing?", opts: ["Votre commande est expédiée", "URGENT! Compte supprimé en 2h!!", "Votre abonnement se renouvelle", "Merci pour votre achat"], a: 1 }];
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
   const check = (i) => { const ok = i === items[step].a; setFb(ok ? "🕵️ Bien vu!" : "❌ Raté!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
   if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🕵️ {step + 1}/{items.length} — Élément suspect?</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ fontSize: "0.9rem", fontWeight: 700, marginBottom: 10, textAlign: "center" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => check(i)} style={{ padding: "9px 12px", borderRadius: 10, border: `2px solid ${color}33`, background: "#fff", textAlign: "left", cursor: "pointer", fontFamily: "monospace", fontSize: "0.82rem", fontWeight: 600 }}>{opt}</button>)}</div></div>);
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🕵️ {step + 1}/{items.length} — Élément suspect?</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ fontSize: "0.9rem", fontWeight: 700, marginBottom: 10, textAlign: "center" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => check(i)} style={{ padding: "9px 12px", borderRadius: 10, border: `2px solid ${color}33`, background: "#fff", textAlign: "left", cursor: "pointer", fontFamily: "monospace", fontSize: "0.82rem", fontWeight: 600, color: "#333" }}>{opt}</button>)}</div></div>);
 }
 function GameStrength({ onDone, color }) {
   const items = [{ pw: "abc", label: "Très faible", pct: 5 }, { pw: "password", label: "Faible", pct: 15 }, { pw: "Pass123", label: "Moyen", pct: 45 }, { pw: "P@ssw0rd!2024", label: "Fort", pct: 85 }, { pw: "X#9mK@pZ!4qR", label: "Très fort", pct: 98 }];
@@ -340,7 +342,7 @@ function GameThreat({ onDone, color }) {
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
   const check = (v) => { const ok = v === items[step].danger; setFb(ok ? "🛡️ Bon réflexe!" : "💡 Attention!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
   if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Dangereux ou OK?</div>{fb && <div style={{ fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px", background: `${color}15`, borderRadius: 14, border: `2px dashed ${color}`, fontSize: "0.95rem", fontWeight: 700, marginBottom: 14, lineHeight: 1.5 }}>{items[step].s}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#f87171")}>⚠️ DANGER!</button><button onClick={() => check(false)} style={gBtn("#10b981")}>✅ C'est OK</button></div></div>);
+  return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Dangereux ou OK?</div>{fb && <div style={{ fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px", background: `${color}15`, borderRadius: 14, border: `2px dashed ${color}`, fontSize: "0.95rem", fontWeight: 700, marginBottom: 14, lineHeight: 1.5, color: "#333" }}>{items[step].s}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#f87171")}>⚠️ DANGER!</button><button onClick={() => check(false)} style={gBtn("#10b981")}>✅ C'est OK</button></div></div>);
 }
 function GameNetwork({ onDone, color }) {
   const tools = [{ id: "fw", name: "Firewall 🔥", cost: 2, val: 40 }, { id: "av", name: "Antivirus 🛡️", cost: 1, val: 25 }, { id: "vpn", name: "VPN 🔒", cost: 1, val: 20 }, { id: "ids", name: "IDS/IPS 🔍", cost: 2, val: 35 }, { id: "2fa", name: "2FA 📱", cost: 1, val: 30 }];
@@ -353,24 +355,24 @@ function GameNetwork({ onDone, color }) {
 }
 function GameCrypto({ onDone, color }) {
   const msgs = [{ c: "KHOOR", a: "HELLO" }, { c: "PHHW", a: "MEET" }, { c: "FIBA", a: "EHAZ" }];
-  const [step, setStep] = useState(0); const [val, setVal] = useState(""); const [fb, setFb] = useState(null); const [score, setScore] = useState(0); const [done, setDone] = useState(false);
-  const check = () => { const ok = val.toUpperCase() === msgs[step].a; setFb(ok ? "🔓 Déchiffré!" : "❌ Essaie encore..."); if (ok) { setScore(s => s + 1); setTimeout(() => { setFb(null); setVal(""); if (step + 1 >= msgs.length) setDone(true); else setStep(s => s + 1); }, 700); } else setTimeout(() => setFb(null), 1200); };
+  const [step, setStep] = useState(0); const [val, setVal] = useState(""); const [fb, setFb] = useState(null); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [tries, setTries] = useState(0);
+  const check = () => { const ok = val.toUpperCase() === msgs[step].a; if (ok) { setFb("🔓 Déchiffré!"); setScore(s => s + 1); setTries(0); setTimeout(() => { setFb(null); setVal(""); if (step + 1 >= msgs.length) setDone(true); else setStep(s => s + 1); }, 700); } else { const newTries = tries + 1; setTries(newTries); if (newTries >= 3) { setFb("💡 Bonne réponse: " + msgs[step].a); setTimeout(() => { setFb(null); setVal(""); setTries(0); if (step + 1 >= msgs.length) setDone(true); else setStep(s => s + 1); }, 1800); } else { setFb("❌ Essaie encore... (" + (3 - newTries) + " essai(s) restant)"); setTimeout(() => setFb(null), 1200); } } };
   if (done) return <GameDone score={score} total={msgs.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ textAlign: "center", marginBottom: 10 }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 6 }}>{step + 1}/{msgs.length} — César +3</div><div style={{ fontFamily: "monospace", fontSize: "2rem", fontWeight: 900, color, letterSpacing: "0.3em", padding: "12px", background: `${color}15`, borderRadius: 12, border: `2px solid ${color}44` }}>{msgs[step].c}</div></div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", gap: 8 }}><input value={val} onChange={e => setVal(e.target.value.toUpperCase())} onKeyDown={e => e.key === "Enter" && check()} placeholder="Tape ta réponse..." style={{ flex: 1, padding: "10px 14px", borderRadius: 10, border: `2px solid ${color}55`, fontSize: "0.9rem", fontFamily: "monospace", outline: "none" }} /><button onClick={check} style={gBtn(color)}>OK ➜</button></div></div>);
+  return (<div><div style={{ textAlign: "center", marginBottom: 10 }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 6 }}>{step + 1}/{msgs.length} — César +3</div><div style={{ fontFamily: "monospace", fontSize: "2rem", fontWeight: 900, color, letterSpacing: "0.3em", padding: "12px", background: `${color}15`, borderRadius: 12, border: `2px solid ${color}44`, color: "#333" }}>{msgs[step].c}</div></div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", gap: 8 }}><input value={val} onChange={e => setVal(e.target.value.toUpperCase())} onKeyDown={e => e.key === "Enter" && check()} placeholder="Tape ta réponse..." style={{ flex: 1, padding: "10px 14px", borderRadius: 10, border: `2px solid ${color}55`, fontSize: "0.9rem", fontFamily: "monospace", outline: "none", background: "#fff", color: "#333" }} /><button onClick={check} style={gBtn(color)}>OK ➜</button></div></div>);
 }
 function GamePentest({ onDone, color }) {
   const items = [{ q: "Un client te demande de tester son site. 1ère chose?", opts: ["Scanner immédiatement", "Obtenir l'autorisation écrite", "Utiliser un proxy", "Chercher sur Google"], a: 1 }, { q: "Tu trouves une faille SQL. Tu...", opts: ["Exploites la faille", "Informes et aides à corriger", "Vends l'info", "Ignores"], a: 1 }, { q: "Phase FINALE d'un pentest?", opts: ["L'attaque", "Le rapport détaillé", "La reconnaissance", "La pause"], a: 1 }];
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
   const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "✅ Bonne décision!" : "⚠️ L'éthique d'abord!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
   if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🎯 Scénario {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 12, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5 }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A", "B", "C", "D"][i]}</span>{opt}</button>)}</div></div>);
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🎯 Scénario {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 12, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A", "B", "C", "D"][i]}</span>{opt}</button>)}</div></div>);
 }
 function GameCTF({ onDone, color }) {
   const chs = [{ t: "Base64", clue: "Q1RGe0Jhc2U2NF9Jc19Ob3RfRW5jcnlwdGlvbn0=", a: "base64", hint: "Base64 = codage, pas chiffrement!" }, { t: "Hash ID", clue: "5f4dcc3b5aa765d61d8327deb882cf99", a: "md5", hint: "32 caractères hex = ?" }, { t: "Port HTTPS", clue: "Quel port utilise HTTPS par défaut?", a: "443", hint: "HTTP=80, HTTPS=?" }];
-  const [step, setStep] = useState(0); const [val, setVal] = useState(""); const [fb, setFb] = useState(null); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [hint, setHint] = useState(false);
-  const check = () => { const ok = val.toLowerCase() === chs[step].a.toLowerCase(); setFb(ok ? "🚩 FLAG CAPTURÉ!" : "❌ Mauvaise réponse"); if (ok) { setScore(s => s + 1); setTimeout(() => { setFb(null); setVal(""); setHint(false); if (step + 1 >= chs.length) setDone(true); else setStep(s => s + 1); }, 800); } else setTimeout(() => setFb(null), 1200); };
+  const [step, setStep] = useState(0); const [val, setVal] = useState(""); const [fb, setFb] = useState(null); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [hint, setHint] = useState(false); const [tries, setTries] = useState(0);
+  const check = () => { const ok = val.toLowerCase() === chs[step].a.toLowerCase(); if (ok) { setFb("🚩 FLAG CAPTURÉ!"); setScore(s => s + 1); setTries(0); setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= chs.length) setDone(true); else setStep(s => s + 1); }, 800); } else { const newTries = tries + 1; setTries(newTries); if (newTries >= 3) { setFb("💡 Réponse: " + chs[step].a); setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= chs.length) setDone(true); else setStep(s => s + 1); }, 1800); } else { setFb("❌ Mauvaise réponse (" + (3 - newTries) + " essai(s) restant)"); setTimeout(() => setFb(null), 1200); } } };
   if (done) return <GameDone score={score} total={chs.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><span style={{ fontSize: "0.8rem", fontWeight: 700, color }}>🚩 {chs[step].t}</span><span style={{ fontSize: "0.75rem", color: "#999" }}>{step + 1}/{chs.length}</span></div><div style={{ fontFamily: "monospace", fontSize: "0.82rem", padding: "12px", background: "#f0f0f0", borderRadius: 10, border: `2px solid ${color}44`, marginBottom: 10, wordBreak: "break-all" }}>{chs[step].clue}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", gap: 7, marginBottom: 8 }}><input value={val} onChange={e => setVal(e.target.value)} onKeyDown={e => e.key === "Enter" && check()} placeholder="Ton flag..." style={{ flex: 1, padding: "9px 12px", borderRadius: 9, border: `2px solid ${color}55`, fontSize: "0.85rem", fontFamily: "monospace", outline: "none" }} /><button onClick={check} style={gBtn(color)}>OK ➜</button></div><button onClick={() => setHint(!hint)} style={{ padding: "4px 10px", borderRadius: 6, border: `1px solid ${color}44`, background: "transparent", color: "#999", fontSize: "0.72rem", cursor: "pointer" }}>💡 {hint ? "Cacher" : "Indice"}</button>{hint && <div style={{ marginTop: 6, padding: "7px 10px", borderRadius: 7, background: `${color}15`, border: `1px solid ${color}44`, fontSize: "0.75rem", color }}>{chs[step].hint}</div>}</div>);
+  return (<div><div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><span style={{ fontSize: "0.8rem", fontWeight: 700, color }}>🚩 {chs[step].t}</span><span style={{ fontSize: "0.75rem", color: "#999" }}>{step + 1}/{chs.length}</span></div><div style={{ fontFamily: "monospace", fontSize: "0.82rem", padding: "12px", background: "#f0f0f0", borderRadius: 10, border: `2px solid ${color}44`, marginBottom: 10, wordBreak: "break-all", color: "#222" }}>{chs[step].clue}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", gap: 7, marginBottom: 8 }}><input value={val} onChange={e => setVal(e.target.value)} onKeyDown={e => e.key === "Enter" && check()} placeholder="Ton flag..." style={{ flex: 1, padding: "9px 12px", borderRadius: 9, border: `2px solid ${color}55`, fontSize: "0.85rem", fontFamily: "monospace", outline: "none", background: "#fff", color: "#333" }} /><button onClick={check} style={gBtn(color)}>OK ➜</button></div><button onClick={() => setHint(!hint)} style={{ padding: "4px 10px", borderRadius: 6, border: `1px solid ${color}44`, background: "transparent", color: "#999", fontSize: "0.72rem", cursor: "pointer" }}>💡 {hint ? "Cacher" : "Indice"}</button>{hint && <div style={{ marginTop: 6, padding: "7px 10px", borderRadius: 7, background: `${color}15`, border: `1px solid ${color}44`, fontSize: "0.75rem", color }}>{chs[step].hint}</div>}</div>);
 }
 
 function renderGame(gameUrl, onDone, color) {
@@ -557,13 +559,61 @@ function CourseViewerInline({ course, sessionColor, onDone }) {
         </div>
       );
     }
-    // text
+    // text — parse JSON array [{heading, detail}] ou fallback HTML
+    let contentBlocks = null;
+    if (course.content) {
+      try {
+        // Le content peut venir de text_cours.content (string JSON) ou directement
+        let raw = course.content;
+        // Si c'est déjà un objet/array (parsé par axios), on l'utilise directement
+        if (typeof raw === 'object') {
+          contentBlocks = Array.isArray(raw) ? raw : null;
+        } else {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) contentBlocks = parsed;
+        }
+      } catch (e) { /* fallback HTML */ }
+    }
+    const ICONS = ["📖","🔍","💡","🛡️","⚡","🎯"];
     return (
       <div>
-        <div
-          style={{ background: `${sessionColor}08`, borderRadius: 14, padding: "16px", border: `2px solid ${sessionColor}20`, marginBottom: 14, fontSize: "0.88rem", lineHeight: 1.9, color: "#444", fontWeight: 500 }}
-          dangerouslySetInnerHTML={{ __html: course.content || "" }}
-        />
+        {contentBlocks ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 16 }}>
+            {contentBlocks.map((block, i) => (
+              <div key={i} style={{
+                background: `${sessionColor}08`,
+                borderRadius: 16,
+                padding: "16px 18px",
+                border: `2px solid ${sessionColor}22`,
+                animation: `fadeUp 0.3s ease ${0.08 * i}s both`
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+                  <div style={{
+                    width: 32, height: 32, borderRadius: 10,
+                    background: `linear-gradient(135deg,${sessionColor},${sessionColor}99)`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "0.85rem", flexShrink: 0, boxShadow: `0 3px 8px ${sessionColor}44`
+                  }}>
+                    {ICONS[i % ICONS.length]}
+                  </div>
+                  <span style={{
+                    fontSize: "0.95rem", fontWeight: 800, color: "#333",
+                    fontFamily: "'Baloo 2',cursive"
+                  }}>{block.heading}</span>
+                </div>
+                <p style={{
+                  fontSize: "0.88rem", color: "#555", lineHeight: 1.8,
+                  paddingLeft: 42, margin: 0, fontWeight: 500
+                }}>{block.detail || block.body}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            style={{ background: `${sessionColor}08`, borderRadius: 14, padding: "16px", border: `2px solid ${sessionColor}20`, marginBottom: 14, fontSize: "0.88rem", lineHeight: 1.9, color: "#444", fontWeight: 500 }}
+            dangerouslySetInnerHTML={{ __html: course.content || "" }}
+          />
+        )}
         <button onClick={() => setPhase("quiz")} style={{ ...gBtn(sessionColor), width: "100%" }}>🎯 Mini Quiz ➜</button>
       </div>
     );
@@ -761,9 +811,30 @@ export default function DashboardEnfantDebutant() {
   const [finalQuizQuestions, setFinalQuizQuestions] = useState([]);  // questions du quiz final
   const [loading, setLoading] = useState(true);
 
-  // ── État progression (local — pas besoin de persister côté front) ─
-  const [completed, setCompleted] = useState({ sessions: new Set(), courses: {} });
-  const [xp, setXp] = useState(0);
+  // ── État progression (persisté dans localStorage) ─────────────
+  const STORAGE_KEY = "cyberkids_debutant_progress";
+  const loadProgress = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      return {
+        sessions: new Set(saved.sessions || []),
+        courses: saved.courses || {},
+      };
+    } catch { return { sessions: new Set(), courses: {} }; }
+  };
+  const [completed, setCompleted] = useState(loadProgress);
+  const [xp, setXp] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}").xp || 0; } catch { return 0; }
+  });
+
+  // Sauvegarder la progression à chaque changement
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      sessions: [...completed.sessions],
+      courses: completed.courses,
+      xp,
+    }));
+  }, [completed, xp]);
   const [showConfetti, setShowConfetti] = useState(false);
   const [badgePop, setBadgePop] = useState(null);
   const [bonusUnlocked, setBonusUnlocked] = useState(false);
@@ -784,14 +855,28 @@ export default function DashboardEnfantDebutant() {
   // ── Navbar ───────────────────────────────────────────────────
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: 1, icon: "🛡️", text: "Bienvenue sur CyberKids Academy!", time: "Maintenant", read: false },
-    { id: 2, icon: "⭐", text: "Commence ta première session!", time: "Il y a 1 min", read: false },
-  ]);
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('cyberkids_notifications') || 'null');
+      if (Array.isArray(saved) && saved.length > 0) return saved;
+    } catch {}
+    return [
+      { id: 1, icon: "🛡️", text: "Bienvenue sur CyberKids Academy!", time: "Maintenant", read: false },
+      { id: 2, icon: "⭐", text: "Commence ta première session!", time: "Il y a 1 min", read: false },
+    ];
+  });
   const unreadCount = notifications.filter(n => !n.read).length;
-  const markAllRead = () => setNotifications(p => p.map(n => ({ ...n, read: true })));
+  const markAllRead = () => setNotifications(p => {
+    const updated = p.map(n => ({ ...n, read: true }));
+    try { localStorage.setItem('cyberkids_notifications', JSON.stringify(updated)); } catch {}
+    return updated;
+  });
   const addNotification = (text, icon = "🔔") => {
-    setNotifications(p => [{ id: p.length + 1, icon, text, time: "À l'instant", read: false }, ...p.slice(0, 9)]);
+    setNotifications(p => {
+      const updated = [{ id: p.length + 1, icon, text, time: "À l'instant", read: false }, ...p.slice(0, 9)];
+      try { localStorage.setItem('cyberkids_notifications', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
   };
 
   useEffect(() => {
@@ -810,10 +895,12 @@ export default function DashboardEnfantDebutant() {
       .then(res => {
         const d = res.data;
         if (d?.id != null) setUserId(d.id);
+        const lsPrenom = localStorage.getItem('userPrenom') || "";
+        const lsNom    = localStorage.getItem('userNom')    || "";
         setProfile(p => ({
           ...p,
-          prenom: d.prenom || d.firstName || p.prenom || "",
-          nom: d.nom || d.lastName || p.nom || "",
+          prenom: d.prenom || d.firstName || lsPrenom || p.prenom || "",
+          nom:    d.nom    || d.lastName  || lsNom    || p.nom    || "",
           email: d.email || p.email || "",
           age: d.age || p.age || "",
           profession: d.profession || p.profession || "",
@@ -822,7 +909,7 @@ export default function DashboardEnfantDebutant() {
       .catch(err => console.warn("Profil non chargé:", err.message));
   }, []);
 
-  // 2. Sessions ENFANT DEBUTANT + quiz final
+  // 2. Sessions ENFANT DEBUTANT + quiz final + progression BDD
   useEffect(() => {
     const load = async () => {
       try {
@@ -845,17 +932,42 @@ export default function DashboardEnfantDebutant() {
 
         setSessions(enriched);
 
+        // ── CORRECTION PROBLÈME 1 : charger la progression depuis la BDD ──
+        // Récupérer les sessions déjà complétées par l'utilisateur
+        try {
+          const progRes = await api.get("/api/sessions/my");
+          const enrolledIds = progRes.data?.enrolledSessionIds || [];
+          if (enrolledIds.length > 0) {
+            const completedSet = new Set();
+            enriched.forEach((ses, idx) => {
+              if (enrolledIds.includes(ses.id)) {
+                completedSet.add(idx);
+              }
+            });
+            if (completedSet.size > 0) {
+              setCompleted(p => ({ ...p, sessions: completedSet }));
+            }
+          }
+        } catch (e) {
+          console.warn("Progression non chargée:", e.message);
+        }
+
         // Quiz final : récupérer les questions du quiz FINAL de la dernière session
         // (ou de la session avec le plus grand ordre)
         if (enriched.length > 0) {
           const lastSession = enriched[enriched.length - 1];
           try {
-            const qRes = await api.get(`/api/sessions/${lastSession.id}`);
-            const finalQuiz = qRes.data?.quizs?.find(q => q.type === "FINAL");
+            const quizzesRes = await api.get(`/api/quizzes?sessionId=${lastSession.id}`);
+            const allQuizzes = Array.isArray(quizzesRes.data) ? quizzesRes.data : [];
+            const finalQuiz = allQuizzes.find(q => q.type === "FINAL");
             if (finalQuiz?.id) {
-              const fqRes = await api.get(`/api/questions/quiz/${finalQuiz.id}`);
-              // Chaque question doit avoir ses options — elles sont dans le DTO
-              setFinalQuizQuestions(Array.isArray(fqRes.data) ? fqRes.data : []);
+              const qs = finalQuiz.questions || [];
+              if (qs.length > 0) {
+                setFinalQuizQuestions(qs);
+              } else {
+                const fqRes = await api.get(`/api/questions/dto?quizId=${finalQuiz.id}`);
+                setFinalQuizQuestions(Array.isArray(fqRes.data) ? fqRes.data : []);
+              }
             }
           } catch (e) {
             console.warn("Quiz final non chargé:", e.message);
@@ -997,15 +1109,25 @@ export default function DashboardEnfantDebutant() {
     total: ses.cours?.length || 0,
   });
 
-  const completeSession = (sid) => {
+  const completeSession = async (sid) => {
     const idx = sessions.findIndex(s => s.id === sid);
     if (idx === -1) return;
     setCompleted(p => ({ ...p, sessions: new Set(p.sessions).add(idx) }));
     boom();
     setBadgePop(sessions[idx]);
     setTimeout(() => setBadgePop(null), 3000);
-    setSubView("home"); setActiveSessionId(null);
     addNotification("Session terminée! Bravo!", "🏅");
+    await enrollInSession(sid);
+    // Auto-open next session if available
+    const nextSession = sessions[idx + 1];
+    if (nextSession) {
+      setTimeout(() => {
+        setSubView("home");
+        setActiveSessionId(nextSession.id);
+      }, 1200);
+    } else {
+      setSubView("home"); setActiveSessionId(null);
+    }
   };
 
   const completeCourse = (sessionId, courseId, xpGain) => {
@@ -1126,7 +1248,7 @@ export default function DashboardEnfantDebutant() {
     // ── Vue cours ───────────────────────────────────────────────
     if (subView === "course" && activeCourse && activeSession) return (
       <div style={{ maxWidth: 600, margin: "0 auto", animation: "fadeUp 0.35s ease both" }}>
-        <div style={{ background: "rgba(255,255,255,0.95)", borderRadius: 22, padding: "20px", border: `3px solid ${activeSession.color}33`, boxShadow: `0 6px 24px ${activeSession.color}18` }}>
+        <div style={{ background: "rgba(255,255,255,0.95)", borderRadius: 22, padding: "20px", border: `3px solid ${activeSession.color}33`, color: "#333", boxShadow: `0 6px 24px ${activeSession.color}18` }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16, padding: "12px 14px", background: `${activeSession.color}15`, borderRadius: 16, border: `2px solid ${activeSession.color}33` }}>
             <div style={{ width: 50, height: 50, borderRadius: 14, background: `linear-gradient(135deg,${activeSession.color},${activeSession.color}99)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.5rem", flexShrink: 0, boxShadow: `0 4px 12px ${activeSession.color}55` }}>
               {activeCourse.type === "video" ? "🎬" : activeCourse.type === "game" ? "🎮" : "📖"}
@@ -1194,6 +1316,7 @@ export default function DashboardEnfantDebutant() {
               }}
               onBack={() => setSubView("home")}
               color={activeSession.color}
+              alwaysAllowContinue={true}
               timePerQ={30}
               title={activeSession.title}
             />

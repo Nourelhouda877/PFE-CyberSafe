@@ -2,6 +2,9 @@
 // Après le quiz on stocke le niveau dans localStorage :
 //   localStorage.setItem('userLevel', 'debutant' | 'intermediaire' | 'expert')
 export function getLevelRoute(role) {
+    // Admin → direct dashboard
+    if (role === 'ADMIN') return '/admin/dashboard';
+
     const level = localStorage.getItem('userLevel') || 'debutant';
 
     if (role === 'PROFESSIONNEL') {

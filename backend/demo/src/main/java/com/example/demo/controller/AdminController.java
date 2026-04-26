@@ -1,11 +1,20 @@
 package com.example.demo.controller;
 
 import com.example.demo.entity.*;
+import com.example.demo.enums.Niveau;
+import com.example.demo.enums.Profil;
+import com.example.demo.enums.Role;
+import com.example.demo.repository.ScoreRepository;
+import com.example.demo.repository.UserAnswerRepository;
+import com.example.demo.repository.UserRepository;
 import com.example.demo.service.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -16,15 +25,24 @@ public class AdminController {
     private final QuizService quizService;
     private final QuestionService questionService;
     private final OptionService optionService;
+    private final UserRepository userRepository;
+    private final ScoreRepository scoreRepository;
+    private final UserAnswerRepository userAnswerRepository;
 
     public AdminController(SessionService sessionService, CoursService coursService,
                           QuizService quizService, QuestionService questionService,
-                          OptionService optionService) {
+                          OptionService optionService,
+                          UserRepository userRepository,
+                          ScoreRepository scoreRepository,
+                          UserAnswerRepository userAnswerRepository) {
         this.sessionService = sessionService;
         this.coursService = coursService;
         this.quizService = quizService;
         this.questionService = questionService;
         this.optionService = optionService;
+        this.userRepository = userRepository;
+        this.scoreRepository = scoreRepository;
+        this.userAnswerRepository = userAnswerRepository;
     }
 
     // ── SESSION CRUD ─────────────────────────────────────────────
@@ -166,4 +184,54 @@ public class AdminController {
     public ResponseEntity<Option> getOption(@PathVariable Long id) {
         return ResponseEntity.ok(optionService.getOption(id));
     }
+
+    // ── STATS FOR ADMIN DASHBOARD ────────────────────────────────
+
+    @GetMapping("/stats")
+    public ResponseEntity<Map<String, Object>> getStats() {
+        Map<String, Object> stats = new LinkedHashMap<>();
+
+        // Users
+        long totalUsers    = userRepository.count();
+        long totalEnfants  = userRepository.countByRole(Role.ENFANT);
+        long totalPros     = userRepository.countByRole(Role.PROFESSIONNEL);
+        long newToday      = userRepository.countNewUsersToday();
+
+        stats.put("totalUsers",   totalUsers);
+        stats.put("totalEnfants", totalEnfants);
+        stats.put("totalPros",    totalPros);
+        stats.put("newToday",     newToday);
+
+        // Niveaux enfant
+        Map<String, Long> niveauxEnfant = new LinkedHashMap<>();
+        niveauxEnfant.put("DEBUTANT",     userRepository.countByNiveau(Niveau.DEBUTANT));
+        niveauxEnfant.put("INTERMEDIAIRE",userRepository.countByNiveau(Niveau.INTERMEDIAIRE));
+        niveauxEnfant.put("EXPERT",       userRepository.countByNiveau(Niveau.EXPERT));
+        stats.put("niveauxEnfant", niveauxEnfant);
+
+        // Scores
+        Double avgScore     = scoreRepository.findAverageScore();
+        Double avgEnfant    = scoreRepository.findAverageScoreEnfant();
+        Double avgPro       = scoreRepository.findAverageScorePro();
+        long   totalScores  = scoreRepository.count();
+        long   totalAnswers = userAnswerRepository.count();
+
+        stats.put("avgScore",     avgScore    != null ? Math.round(avgScore * 10.0) / 10.0   : 0);
+        stats.put("avgEnfant",    avgEnfant   != null ? Math.round(avgEnfant * 10.0) / 10.0  : 0);
+        stats.put("avgPro",       avgPro      != null ? Math.round(avgPro * 10.0) / 10.0     : 0);
+        stats.put("totalQuizzes", totalScores);
+        stats.put("totalAnswers", totalAnswers);
+
+        // Sessions
+        long totalSessions = sessionService.getAllSessions().size();
+        stats.put("totalSessions", totalSessions);
+
+        return ResponseEntity.ok(stats);
+    }
+
+    @GetMapping("/users")
+    public ResponseEntity<List<User>> getAllUsers() {
+        return ResponseEntity.ok(userRepository.findAll());
+    }
+
 }
