@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.example.demo.entity.User;
@@ -29,4 +30,25 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query("SELECT u.niveau, COUNT(u) FROM User u WHERE u.profil = :profil GROUP BY u.niveau")
     List<Object[]> countByNiveauForProfil(Profil profil);
+
+    // Inscriptions par mois (depuis X mois)
+    @Query("SELECT YEAR(u.dateCrea), MONTH(u.dateCrea), COUNT(u) " +
+           "FROM User u WHERE u.dateCrea >= :since " +
+           "GROUP BY YEAR(u.dateCrea), MONTH(u.dateCrea) " +
+           "ORDER BY YEAR(u.dateCrea), MONTH(u.dateCrea)")
+    List<Object[]> countInscriptionsByMonth(@Param("since") java.time.LocalDateTime since);
+
+    // Répartition par profil
+    @Query("SELECT u.profil, COUNT(u) FROM User u WHERE u.profil IS NOT NULL GROUP BY u.profil")
+    List<Object[]> countByProfilGrouped();
+
+    // Répartition par niveau
+    @Query("SELECT u.niveau, COUNT(u) FROM User u WHERE u.niveau IS NOT NULL GROUP BY u.niveau")
+    List<Object[]> countByNiveauGrouped();
+
+    // Répartition profil x niveau (matrice progression)
+    @Query("SELECT u.profil, u.niveau, COUNT(u) FROM User u " +
+           "WHERE u.niveau IS NOT NULL AND u.profil IS NOT NULL " +
+           "GROUP BY u.profil, u.niveau ORDER BY u.profil, u.niveau")
+    List<Object[]> countByProfilAndNiveau();
 }

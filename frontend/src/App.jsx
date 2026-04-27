@@ -30,10 +30,10 @@ import AdminDashboard from './pages/AdminDashboard';
 
 import { getUserFromToken } from './utils/token';
 import { LEVEL_ROUTES } from './services/LevelService';
-import { getLevelRoute } from './utils/levelRoute';
 
-// ── Pages où on NE redirige JAMAIS automatiquement ──────────────────
-const PROTECTED_PATHS = [
+
+// Pages qui ne doivent PAS déclencher de redirection automatique
+const NO_REDIRECT_PATHS = [
   '/admin',
   '/DashboardEnfantDebutant',
   '/DashboardEnfantIntermediaire',
@@ -48,9 +48,6 @@ const PROTECTED_PATHS = [
   '/ProfessionalQuiz',
   '/profile',
   '/unauthorized',
-  '/signup',
-  '/forgot-password',
-  '/login'  // évi
 ];
 
 function OAuthTokenHandler({ children }) {
@@ -58,13 +55,14 @@ function OAuthTokenHandler({ children }) {
   const location = useLocation();
 
   useEffect(() => {
-    const path = location.pathname.toLowerCase();
 
-    // ── Ne jamais rediriger si on est déjà sur une page protégée ──
-    const isProtected = PROTECTED_PATHS.some(p => path.startsWith(p));
-    if (isProtected) return;
+    // ── Ne pas rediriger si déjà sur page protégée ──
+    const isProtectedPage = NO_REDIRECT_PATHS.some(p =>
+      location.pathname.toLowerCase().startsWith(p.toLowerCase())
+    );
+    if (isProtectedPage) return;
 
-    // ── Gérer le callback OAuth (token dans l'URL) ─────────────────
+    // ── Gestion OAuth token dans URL ──
     const params = new URLSearchParams(window.location.search);
     const oauthToken = params.get('accessToken');
 
@@ -77,22 +75,19 @@ function OAuthTokenHandler({ children }) {
       params.delete('accessToken');
       const newSearch = params.toString();
 
-      window.history.replaceState({}, document.title, window.location.pathname + (newSearch ? '?' + newSearch : ''));
+      window.history.replaceState(
+        {},
+        document.title,
+        window.location.pathname + (newSearch ? '?' + newSearch : '')
+      );
     }
 
-    // ── Lire le user depuis le token ───────────────────────────────
     const user = getUserFromToken();
-    // Pas connecté → laisser les routes gérer (LoginPage s'affiche)
     if (!user) return;
 
-    // ── Connecté → rediriger vers le bon dashboard ─────────────────
-    // Mettre à jour userLevel depuis le token JWT (source fiable = BDD)
-    if (user.niveau) {
-      localStorage.setItem('userLevel', user.niveau.toLowerCase());
-    }
-
+    // ── ADMIN priorité ──
     if (user.role === 'ADMIN') {
-      navigate('/admin/dashboard', { replace: true });
+      navigate('/admin/dashboard');
       return;
     }
 
@@ -100,12 +95,11 @@ function OAuthTokenHandler({ children }) {
     if (user.role === 'PROFESSIONNEL') {
 
       if (!user.niveau) {
-        // priorité au JWT → quiz obligatoire
-        navigate('/ProfessionalQuiz', { replace: true });
+        navigate('/ProfessionalQuiz');
       } else {
         const niveauUpper = user.niveau.toUpperCase();
         const route = LEVEL_ROUTES[niveauUpper] || '/DashboardProDebutant';
-        navigate(route, { replace: true });
+        navigate(route);
       }
 
     }
@@ -114,30 +108,24 @@ function OAuthTokenHandler({ children }) {
     else if (user.role === 'ENFANT') {
 
       if (!user.niveau) {
-        navigate('/EnfantQuiz', { replace: true });
+        navigate('/EnfantQuiz');
       } else {
         const niveauLower = user.niveau.toLowerCase();
 
         if (niveauLower === 'expert') {
-          navigate('/DashboardEnfantExpert', { replace: true });
+          navigate('/DashboardEnfantExpert');
         } else if (niveauLower === 'intermediaire') {
-          navigate('/DashboardEnfantIntermediaire', { replace: true });
+          navigate('/DashboardEnfantIntermediaire');
         } else {
-          navigate('/DashboardEnfantDebutant', { replace: true });
+          navigate('/DashboardEnfantDebutant');
         }
       }
 
     }
 
-    // ── fallback (MERGED from second version) ──
+    // ── fallback ──
     else {
-      const savedLevel = localStorage.getItem('userLevel');
-
-      if (savedLevel) {
-        navigate(getLevelRoute(user.role), { replace: true });
-      } else {
-        navigate('/profile', { replace: true });
-      }
+      navigate('/profile');
     }
 
   }, [navigate, location.pathname]);
@@ -181,10 +169,8 @@ export default function App() {
           <Route element={<PrivateRoute />}>
             <Route path="/profile" element={<Profile />} />
           </Route>
+
           {/* ── ADMIN ── */}
-
-          {/* ── ADMIN ROUTES ── */}
-
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route element={<AdminPrivateRoute />}>
             <Route path="/admin/dashboard" element={<AdminDashboard />} />

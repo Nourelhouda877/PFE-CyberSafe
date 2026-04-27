@@ -631,7 +631,8 @@ function AchievementsView({ sessions, completed, finalQuizDone, color }) {
 function ActiviteView({ sessions, completed, xp, color }) {
   const totalCourses = sessions.reduce((a, s) => a + (s.cours?.length || 0), 0);
   const doneCourses = Object.keys(completed.courses).length;
-  const doneSessions = completed.sessions.size;
+  // Only count real sessions (not bonus) for progression
+  const doneSessions = [...completed.sessions].filter(idx => idx < sessions.length).length;
   return (
     <div style={{ animation: "fadeUp 0.4s ease both" }}>
       <div style={{ fontFamily: "'Baloo 2',cursive", fontSize: "1.1rem", color: "#555", marginBottom: 16 }}>📊 Activité</div>
@@ -794,21 +795,34 @@ export default function DashboardEnfantIntermediaire() {
   const [xp, setXp] = useState(() => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}").xp || 0; } catch { return 0; }
   });
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [badgePop, setBadgePop] = useState(null);
+  const [bonusUnlocked, setBonusUnlocked] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').bonusUnlocked || false; } catch { return false; }
+  });
+  const [levelUpUnlocked, setLevelUpUnlocked] = useState(() => {
+    try { const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); return Boolean(d.levelUpUnlocked) || (d.finalQuizDone && (d.finalQuizScore?.score >= Math.ceil((d.finalQuizScore?.total || 10) * 0.7))); } catch { return false; }
+  });
+  const [activeBonusCourse, setActiveBonusCourse] = useState(null);
+  const [bonusCompleted, setBonusCompleted] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').bonusCompleted || {}; } catch { return {}; }
+  });
+  const [finalQuizDone, setFinalQuizDone] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').finalQuizDone || false; } catch { return false; }
+  });
+  const [finalQuizScore, setFinalQuizScore] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').finalQuizScore || null; } catch { return null; }
+  });
+  const [showProfile, setShowProfile] = useState(false);
+  const [showFinalQuiz, setShowFinalQuiz] = useState(false);
+
+  // Sauvegarder la progression à chaque changement (après toutes les déclarations useState)
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       sessions: [...completed.sessions], courses: completed.courses, xp,
+      bonusCompleted, bonusUnlocked, finalQuizDone, finalQuizScore, levelUpUnlocked,
     }));
-  }, [completed, xp]);
-  const [showConfetti, setShowConfetti] = useState(false);
-  const [badgePop, setBadgePop] = useState(null);
-  const [bonusUnlocked, setBonusUnlocked] = useState(false);
-  const [levelUpUnlocked, setLevelUpUnlocked] = useState(false);
-  const [activeBonusCourse, setActiveBonusCourse] = useState(null);
-  const [bonusCompleted, setBonusCompleted] = useState({});
-  const [finalQuizDone, setFinalQuizDone] = useState(false);
-  const [finalQuizScore, setFinalQuizScore] = useState(null);
-  const [showProfile, setShowProfile] = useState(false);
-  const [showFinalQuiz, setShowFinalQuiz] = useState(false);
+  }, [completed, xp, bonusCompleted, bonusUnlocked, finalQuizDone, finalQuizScore, levelUpUnlocked]);
 
   // ── Navigation ────────────────────────────────────────────────
   const [activeView, setActiveView] = useState("dashboard");
@@ -829,16 +843,21 @@ export default function DashboardEnfantIntermediaire() {
       { id: 2, icon: "⭐", text: "Commence ta première session!", time: "Il y a 1 min", read: false },
     ];
   });
-  const unreadCount = notifications.filter(n => !n.read).length;
-  const markAllRead = () => setNotifications(p => {
-    const updated = p.map(n => ({ ...n, read: true }));
-    try { localStorage.setItem('cyberkids_notifications', JSON.stringify(updated)); } catch {}
-    return updated;
-  });
+  const unreadCount = Math.min(notifications.filter(n => !n.read).length, 10);
+  const markAllRead = () => {
+    setNotifications(p => {
+      const updated = p.map(n => ({ ...n, read: true }));
+      try { localStorage.setItem('cyberkids_notifications', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+    api.put("/api/notifications/read-all").catch(() => {});
+  };
   const addNotification = (text, icon = "🔔") => {
     setNotifications(p => {
-      const updated = [{ id: p.length + 1, icon, text, time: "À l'instant", read: false }, ...p.slice(0, 9)];
+      if (p.slice(0, 5).some(n => n.text === text)) return p;
+      const updated = [{ id: Date.now(), icon, text, time: "À l'instant", read: false }, ...p.slice(0, 9)];
       try { localStorage.setItem('cyberkids_notifications', JSON.stringify(updated)); } catch {}
+      if (userId) api.post("/api/notifications", { icon, message: text, type: "INFO" }).catch(() => {});
       return updated;
     });
   };
@@ -856,9 +875,12 @@ export default function DashboardEnfantIntermediaire() {
   // 1. Profil utilisateur
   useEffect(() => {
     api.get("/api/users/me")
-      .then(res => {
+      .then(async res => {
         const d = res.data;
-        if (d?.id != null) setUserId(d.id);
+        if (d?.id != null) {
+          setUserId(d.id);
+          await loadProgressionFromDB(d.id);
+        }
         const lsPrenom = localStorage.getItem('userPrenom') || "";
         const lsNom    = localStorage.getItem('userNom')    || "";
         setProfile(p => ({
@@ -881,7 +903,7 @@ export default function DashboardEnfantIntermediaire() {
 
         // Sessions complètes ENFANT / INTERMEDIAIRE
         const res = await api.get("/api/sessions?niveau=INTERMEDIAIRE&profil=ENFANT");
-        const raw = Array.isArray(res.data) ? res.data : [];
+        const raw = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.content) ? res.data.content : [];
 
         const enriched = raw
           .sort((a, b) => (a.ordre || 0) - (b.ordre || 0))
@@ -894,6 +916,64 @@ export default function DashboardEnfantIntermediaire() {
           }));
 
         setSessions(enriched);
+
+        // ── Charger la progression depuis les tables existantes ──
+        try {
+          const progRes = await api.get("/api/sessions/my");
+          const d = progRes.data || {};
+
+          // Sessions complétées: FUSIONNER avec localStorage (ne jamais écraser)
+          const enrolledIds = d.completedSessionIds || [];
+          if (enrolledIds.length > 0) {
+            const newIndices = new Set();
+            enriched.forEach((ses, idx2) => {
+              if (enrolledIds.includes(ses.id)) newIndices.add(idx2);
+            });
+            if (newIndices.size > 0)
+              setCompleted(p => ({ ...p, sessions: new Set([...p.sessions, ...newIndices]) }));
+          }
+
+          const completedCoursIds = d.completedCoursIds || [];
+          if (completedCoursIds.length > 0) {
+            const coursMap = {};
+            enriched.forEach(ses => {
+              (ses.cours || []).forEach(c => {
+                if (completedCoursIds.includes(c.id))
+                  coursMap[ses.id + "-" + c.id] = true;
+              });
+            });
+            if (Object.keys(coursMap).length > 0)
+              setCompleted(p => ({ ...p, courses: { ...p.courses, ...coursMap } }));
+          }
+
+          if (d.xp > 0) setXp(prev => Math.max(prev, d.xp));
+
+          if (d.finalQuiz && d.finalQuiz.done) {
+            setFinalQuizDone(true);
+            setBonusUnlocked(true);
+            if (d.finalQuiz.score > 0)
+              setFinalQuizScore(prev => prev || { score: d.finalQuiz.score, total: 100 });
+          }
+
+          // Charger notifications depuis endpoint dédié (max 10)
+          try {
+            const notifRes = await api.get("/api/notifications");
+            const notifs = Array.isArray(notifRes.data) ? notifRes.data.slice(0, 10).map(n => ({
+              id:   n.id,
+              icon: n.icon || "🔔",
+              text: n.message || n.text || "",
+              time: n.createdAt ? new Date(n.createdAt).toLocaleDateString("fr-FR") : "Récemment",
+              read: n.isRead || n.read || false,
+            })) : [];
+            if (notifs.length > 0) {
+              setNotifications(notifs);
+              try { localStorage.setItem('cyberkids_notifications', JSON.stringify(notifs)); } catch {}
+            }
+          } catch (ne) { /* fallback localStorage */ }
+
+        } catch (e) {
+          console.warn("Progression non chargée:", e.message);
+        }
 
         // Quiz final — dernière session
         if (enriched.length > 0) {
@@ -927,6 +1007,66 @@ export default function DashboardEnfantIntermediaire() {
   // ══════════════════════════════════════════════════════════════
   // SAUVEGARDE BDD
   // ══════════════════════════════════════════════════════════════
+
+
+  // ── SAUVEGARDE PROGRESSION EN BDD ─────────────────────────
+  const saveProgressionToDB = async (overrides = {}) => {
+    if (!userId) return;
+    try {
+      const payload = {
+        completedSessions: [...completed.sessions],
+        courses:           completed.courses,
+        bonusCompleted:    bonusCompleted,
+        bonusUnlocked:     bonusUnlocked,
+        xp:                xp,
+        finalQuizDone:     finalQuizDone,
+        finalQuizScore:    finalQuizScore?.score || 0,
+        finalQuizTotal:    finalQuizScore?.total || 0,
+        levelUpUnlocked:   levelUpUnlocked,
+        ...overrides,
+      };
+      await api.post("/api/progression/INTERMEDIAIRE", payload);
+    } catch (e) { console.warn("Progression non sauvegardée:", e.message); }
+  };
+
+  const loadProgressionFromDB = async (uid) => {
+    try {
+      const res = await api.get("/api/progression/INTERMEDIAIRE");
+      const d = res.data;
+      if (!d || Object.keys(d).length === 0) return;
+
+      // Sessions complétées (tableau d'indices stockés par saveProgressionToDB)
+      const sessArr = Array.isArray(d.completedSessions) ? d.completedSessions : [];
+      if (sessArr.length > 0)
+        setCompleted(p => ({ ...p, sessions: new Set([...p.sessions, ...sessArr]) }));
+
+      // Cours complétés (objet clé→booléen)
+      const courses = (d.courses && typeof d.courses === 'object') ? d.courses : {};
+      if (Object.keys(courses).length > 0)
+        setCompleted(p => ({ ...p, courses: { ...p.courses, ...courses } }));
+
+      // XP (prendre le max pour ne jamais régresser)
+      if (d.xp > 0) setXp(prev => Math.max(prev, d.xp));
+
+      // Bonus (fusionner, jamais écraser)
+      if (d.bonusCompleted && typeof d.bonusCompleted === 'object') {
+        setBonusCompleted(prev => ({ ...d.bonusCompleted, ...prev }));
+      }
+      if (d.bonusUnlocked) setBonusUnlocked(true);
+
+      // Quiz final (ne jamais passer de true à false)
+      if (d.finalQuizDone) {
+        setFinalQuizDone(true);
+        if (d.finalQuizScore > 0)
+          setFinalQuizScore(prev => prev || { score: d.finalQuizScore, total: d.finalQuizTotal || 0 });
+        setBonusUnlocked(true);
+      }
+
+      // Level up
+      if (d.levelUpUnlocked) setLevelUpUnlocked(true);
+
+    } catch (e) { console.warn("Chargement progression BDD:", e.message); }
+  };
 
   const enrollInSession = async (backendSessionId) => {
     if (!userId || !backendSessionId) return;
@@ -995,6 +1135,20 @@ export default function DashboardEnfantIntermediaire() {
     setBadgePop(sessions[idx]);
     setTimeout(() => setBadgePop(null), 3000);
     addNotification("Session terminée! Bravo!", "🏅");
+    if (userId) {
+      const newSessions = [...new Set([...completed.sessions, idx])];
+      api.post("/api/progression/INTERMEDIAIRE", {
+        completedSessions: newSessions,
+        courses:           completed.courses,
+        bonusCompleted,
+        bonusUnlocked,
+        xp,
+        finalQuizDone,
+        finalQuizScore:    finalQuizScore?.score || 0,
+        finalQuizTotal:    finalQuizScore?.total || 0,
+        levelUpUnlocked,
+      }).catch(e => console.warn("Save session:", e.message));
+    }
     // Auto-open next session if available
     const nextSession = sessions[idx + 1];
     if (nextSession) {
@@ -1008,9 +1162,25 @@ export default function DashboardEnfantIntermediaire() {
   };
 
   const completeCourse = (sessionId, courseId, xpGain) => {
-    setCompleted(p => ({ ...p, courses: { ...p.courses, [`${sessionId}-${courseId}`]: true } }));
-    setXp(x => x + xpGain);
+    const newCourses = { ...completed.courses, [`${sessionId}-${courseId}`]: true };
+    const newXp = xp + xpGain;
+    setCompleted(p => ({ ...p, courses: newCourses }));
+    setXp(newXp);
     addNotification(`+${xpGain} XP gagnés!`, "⭐");
+    // Sauvegarder cours + XP en BDD
+    if (userId) {
+      api.post("/api/progression/INTERMEDIAIRE", {
+        completedSessions: [...completed.sessions],
+        courses:           newCourses,
+        bonusCompleted,
+        bonusUnlocked,
+        xp:                newXp,
+        finalQuizDone,
+        finalQuizScore:    finalQuizScore?.score || 0,
+        finalQuizTotal:    finalQuizScore?.total || 0,
+        levelUpUnlocked,
+      }).catch(e => console.warn("Save course xp:", e.message));
+    }
   };
 
   const handleFinalQuiz = async (score, total, answersObj) => {
@@ -1019,6 +1189,22 @@ export default function DashboardEnfantIntermediaire() {
     setBonusUnlocked(true);
     setShowFinalQuiz(false);
     await submitFinalQuiz(answersObj);
+    // Sauvegarder en BDD immédiatement avec les nouvelles valeurs
+    if (userId) {
+      try {
+        await api.post("/api/progression/INTERMEDIAIRE", {
+          completedSessions: [...completed.sessions],
+          courses:           completed.courses,
+          bonusCompleted,
+          bonusUnlocked:     true,
+          xp,
+          finalQuizDone:     true,
+          finalQuizScore:    score,
+          finalQuizTotal:    total,
+          levelUpUnlocked:   score >= Math.ceil(total * 0.7),
+        });
+      } catch(e) { console.warn("Save final quiz:", e.message); }
+    }
     if (score >= Math.ceil(total * 0.7)) {
       setLevelUpUnlocked(true);
       addNotification("Niveau suivant débloqué!", "🚀");
@@ -1034,8 +1220,8 @@ export default function DashboardEnfantIntermediaire() {
     setSubView("home");
     setActiveView("dashboard");
     setShowFinalQuiz(false);
-    const ses = sessions.find(s => s.id === id);
-    if (ses) enrollInSession(ses.id);
+    // Note: enroll is NOT called here — opening a session ≠ completing it
+    // enroll is only called in completeSession (after quiz passed)
   };
 
   const onProfileSave = (updated) => {
@@ -1101,7 +1287,7 @@ export default function DashboardEnfantIntermediaire() {
           <div style={{ background: "#fffbeb", borderRadius: 14, padding: "16px", border: "2px solid #fde68a", marginBottom: 14, fontSize: "0.88rem", lineHeight: 1.85, color: "#444" }}
             dangerouslySetInnerHTML={{ __html: activeBonusCourse.content || "" }} />
           {!bonusCompleted[activeBonusCourse.id]
-            ? <button onClick={() => { setBonusCompleted(p => ({ ...p, [activeBonusCourse.id]: true })); setXp(x => x + activeBonusCourse.xp); setSubView("home"); }} style={{ ...gBtn("#f59e0b"), width: "100%" }}>✅ Valider +{activeBonusCourse.xp} XP ➜</button>
+            ? <button onClick={() => { const newBonus = { ...bonusCompleted, [activeBonusCourse.id]: true }; const newXp = xp + activeBonusCourse.xp; setBonusCompleted(newBonus); setXp(newXp); setSubView("home"); if (userId) api.post("/api/progression/INTERMEDIAIRE", { completedSessions: [...completed.sessions], courses: completed.courses, bonusCompleted: newBonus, bonusUnlocked: true, xp: newXp, finalQuizDone, finalQuizScore: finalQuizScore?.score || 0, finalQuizTotal: finalQuizScore?.total || 0, levelUpUnlocked }).catch(e => console.warn("Save bonus:", e.message)); }} style={{ ...gBtn("#f59e0b"), width: "100%" }}>✅ Valider +{activeBonusCourse.xp} XP ➜</button>
             : <div style={{ textAlign: "center", padding: "12px", background: "#d1fae5", borderRadius: 12, fontFamily: "'Fredoka One',cursive", color: "#065f46" }}>🎉 Déjà complété!</div>}
         </div>
       </div>
@@ -1362,7 +1548,7 @@ export default function DashboardEnfantIntermediaire() {
               {/* Notifications */}
               <div style={{ position: "relative" }}>
                 <button onClick={e => { e.stopPropagation(); setShowNotifications(v => !v); setShowProfileDropdown(false); }} style={{ width: 38, height: 38, borderRadius: "50%", border: `2px solid ${THEME.color}33`, background: "rgba(255,255,255,0.9)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.1rem", boxShadow: showNotifications ? `0 0 0 3px ${THEME.color}22` : "none", transition: "box-shadow 0.2s" }}>🔔</button>
-                {unreadCount > 0 && <div style={{ position: "absolute", top: -4, right: -4, width: 18, height: 18, borderRadius: "50%", background: THEME.color, color: "#fff", fontSize: "0.6rem", fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", border: "2px solid #fff" }}>{unreadCount}</div>}
+                {unreadCount > 0 && <div style={{ position: "absolute", top: -4, right: -4, width: 18, height: 18, borderRadius: "50%", background: THEME.color, color: "#fff", fontSize: "0.6rem", fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", border: "2px solid #fff" }}>{Math.min(unreadCount, 10)}</div>}
                 {showNotifications && (
                   <div onClick={e => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 10px)", right: 0, background: "#fff", borderRadius: 18, boxShadow: "0 16px 40px rgba(0,0,0,0.13)", border: "2px solid rgba(0,0,0,0.06)", width: 300, zIndex: 200, overflow: "hidden" }}>
                     <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid #f0f0f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>

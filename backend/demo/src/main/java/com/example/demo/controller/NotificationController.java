@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/notifications")
 @CrossOrigin(origins = "*")
 public class NotificationController {
 
@@ -26,16 +25,18 @@ public class NotificationController {
         this.userRepository = userRepository;
     }
 
-    // ── GET /api/notifications — liste toutes les notifications ──
-    @GetMapping
+    // ══════════════════════════════════════════════════════════════
+    // /api/notifications — notifications normales
+    // ══════════════════════════════════════════════════════════════
+
+    @GetMapping("/api/notifications")
     public ResponseEntity<List<NotificationDTO>> getMyNotifications() {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
         return ResponseEntity.ok(notificationService.getNotificationsForUser(userId));
     }
 
-    // ── GET /api/notifications/unread-count ──────────────────────
-    @GetMapping("/unread-count")
+    @GetMapping("/api/notifications/unread-count")
     public ResponseEntity<Map<String, Long>> getUnreadCount() {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
@@ -43,10 +44,8 @@ public class NotificationController {
         return ResponseEntity.ok(Map.of("count", count));
     }
 
-    // ── POST /api/notifications — créer une notification ─────────
-    @PostMapping
-    public ResponseEntity<NotificationDTO> createNotification(
-            @RequestBody Map<String, String> body) {
+    @PostMapping("/api/notifications")
+    public ResponseEntity<?> createNotification(@RequestBody Map<String, String> body) {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
 
@@ -55,11 +54,12 @@ public class NotificationController {
         String type    = body.getOrDefault("type", "INFO");
 
         NotificationDTO dto = notificationService.createNotification(userId, icon, message, type);
+        // dto peut être null si dédupliqué → retourner 200 quand même
+        if (dto == null) return ResponseEntity.ok(Map.of("deduplicated", true));
         return ResponseEntity.ok(dto);
     }
 
-    // ── PUT /api/notifications/{id}/read — marquer comme lu ──────
-    @PutMapping("/{id}/read")
+    @PutMapping("/api/notifications/{id}/read")
     public ResponseEntity<Void> markAsRead(@PathVariable Long id) {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
@@ -67,8 +67,7 @@ public class NotificationController {
         return ResponseEntity.ok().build();
     }
 
-    // ── PUT /api/notifications/read-all — tout marquer comme lu ──
-    @PutMapping("/read-all")
+    @PutMapping("/api/notifications/read-all")
     public ResponseEntity<Void> markAllAsRead() {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
@@ -76,8 +75,7 @@ public class NotificationController {
         return ResponseEntity.ok().build();
     }
 
-    // ── DELETE /api/notifications/{id} ───────────────────────────
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/api/notifications/{id}")
     public ResponseEntity<Void> deleteNotification(@PathVariable Long id) {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
@@ -85,7 +83,60 @@ public class NotificationController {
         return ResponseEntity.ok().build();
     }
 
-    // ── Helper: get current user id from JWT ─────────────────────
+    // ══════════════════════════════════════════════════════════════
+    // /api/progression/{niveau} — état bonus/finalQuiz persisté
+    // Utilise Notification(type=PROG_STATE) comme stockage
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * GET /api/progression/{niveau}
+     * Retourne le JSON blob de l'état de progression (bonus, finalQuiz, etc.)
+     */
+    @GetMapping("/api/progression/{niveau}")
+    public ResponseEntity<Map<String, Object>> getProgression(
+            @PathVariable String niveau) {
+        Long userId = getCurrentUserId();
+        if (userId == null) return ResponseEntity.status(401).build();
+
+        String json = notificationService.getProgressionState(userId, niveau);
+
+        // Parser le JSON blob et retourner comme Map
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper =
+                    new com.fasterxml.jackson.databind.ObjectMapper();
+            @SuppressWarnings("unchecked")
+            Map<String, Object> state = mapper.readValue(json, Map.class);
+            return ResponseEntity.ok(state);
+        } catch (Exception e) {
+            return ResponseEntity.ok(Map.of());
+        }
+    }
+
+    /**
+     * POST /api/progression/{niveau}
+     * Sauvegarde l'état de progression (bonus, finalQuiz, completedSessions, xp...)
+     * Body: JSON avec tous les champs à persister
+     */
+    @PostMapping("/api/progression/{niveau}")
+    public ResponseEntity<Map<String, Object>> saveProgression(
+            @PathVariable String niveau,
+            @RequestBody Map<String, Object> body) {
+        Long userId = getCurrentUserId();
+        if (userId == null) return ResponseEntity.status(401).build();
+
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper =
+                    new com.fasterxml.jackson.databind.ObjectMapper();
+            String json = mapper.writeValueAsString(body);
+            notificationService.saveProgressionState(userId, niveau, json);
+            return ResponseEntity.ok(Map.of("saved", true));
+        } catch (Exception e) {
+            return ResponseEntity.status(500)
+                    .body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // ── Helper ───────────────────────────────────────────────────
     private Long getCurrentUserId() {
         try {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();

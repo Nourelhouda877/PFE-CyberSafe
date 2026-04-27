@@ -4,27 +4,57 @@ import com.example.demo.entity.Notification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
-    // Get all notifications for a user, newest first
-    List<Notification> findByUserIdOrderByCreatedAtDesc(Long userId);
+    // ── Notifications normales (excluant PROG_STATE) ──────────────
+    @Query("SELECT n FROM Notification n WHERE n.user.id = :userId " +
+           "AND n.type <> 'PROG_STATE' ORDER BY n.createdAt DESC")
+    List<Notification> findByUserIdOrderByCreatedAtDesc(@Param("userId") Long userId);
 
-    // Get unread notifications count
-    long countByUserIdAndIsRead(Long userId, Boolean isRead);
+    // ── Compte non-lus (excluant PROG_STATE) ─────────────────────
+    @Query("SELECT COUNT(n) FROM Notification n WHERE n.user.id = :userId " +
+           "AND n.isRead = :isRead AND n.type <> 'PROG_STATE'")
+    long countByUserIdAndIsRead(@Param("userId") Long userId,
+                                @Param("isRead") Boolean isRead);
 
-    // Mark all as read for a user
+    // ── Marquer tout comme lu (excluant PROG_STATE) ───────────────
     @Modifying
     @Transactional
-    @Query("UPDATE Notification n SET n.isRead = true WHERE n.user.id = :userId")
-    void markAllAsReadByUserId(Long userId);
+    @Query("UPDATE Notification n SET n.isRead = true " +
+           "WHERE n.user.id = :userId AND n.type <> 'PROG_STATE'")
+    void markAllAsReadByUserId(@Param("userId") Long userId);
 
-    // Delete old notifications (keep last 50)
-    @Query("SELECT n FROM Notification n WHERE n.user.id = :userId ORDER BY n.createdAt DESC")
-    List<Notification> findByUserIdOrdered(Long userId);
+    // ── Liste ordonnée pour nettoyage ─────────────────────────────
+    @Query("SELECT n FROM Notification n WHERE n.user.id = :userId " +
+           "AND n.type <> 'PROG_STATE' ORDER BY n.createdAt DESC")
+    List<Notification> findByUserIdOrdered(@Param("userId") Long userId);
+
+    // ── Déduplication: notif récente avec même message? ───────────
+    @Query("SELECT COUNT(n) FROM Notification n WHERE n.user.id = :userId " +
+           "AND n.message = :message AND n.type <> 'PROG_STATE' " +
+           "AND n.createdAt >= :since")
+    long countRecentByUserIdAndMessage(@Param("userId") Long userId,
+                                       @Param("message") String message,
+                                       @Param("since") java.time.LocalDateTime since);
+
+    // ── PROGRESSION STATE: stocke bonus/finalQuiz par niveau ──────
+    // icon = "DEBUTANT" | "INTERMEDIAIRE" | "EXPERT"
+    // message = JSON blob de l'état
+    @Query("SELECT n FROM Notification n WHERE n.user.id = :userId " +
+           "AND n.type = 'PROG_STATE' AND n.icon = :niveau")
+    Optional<Notification> findProgressionState(@Param("userId") Long userId,
+                                                @Param("niveau") String niveau);
+
+    // ── Toutes les notifs normales pour nettoyage ─────────────────
+    @Query("SELECT n FROM Notification n WHERE n.user.id = :userId " +
+           "AND n.type <> 'PROG_STATE' ORDER BY n.createdAt DESC")
+    List<Notification> findAllNormalByUserId(@Param("userId") Long userId);
 }

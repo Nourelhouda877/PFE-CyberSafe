@@ -18,7 +18,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.OneToMany;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
 @Entity
@@ -32,33 +31,22 @@ public class User {
     private Integer age;
     private LocalDateTime dateCrea;
     private String nom;
-    // ✅ prenom supprimé — le champ nom sert de nom d'affichage unique
+    private String prenom;
     private String email;
     private String password;
 
     @Enumerated(EnumType.STRING)
-    private Role role;
+    private Role role; // ENFANT / PROFESSIONNEL / ADMIN
 
-    private String provider;
-    private String providerId;
-
-    @Enumerated(EnumType.STRING)
-    private Niveau niveau;
-
-    private String profession;
+    private String provider; // LOCAL / GOOGLE / FACEBOOK
+    private String providerId; // id du provider social
 
     @Enumerated(EnumType.STRING)
-    private Profil profil;
+    private Niveau niveau;  // DEBUTANT / INTERMEDIAIRE / PRO
+    private String profession; // si profil = professionnel
 
-    // ── @PrePersist : garantit dateCrea quel que soit le mode de connexion ──
-    // Corrige le bug OAuth : Google/Facebook ne passaient pas par AuthService.register()
-    // donc dateCrea n'était jamais définie pour ces utilisateurs.
-    @PrePersist
-    protected void onCreation() {
-        if (this.dateCrea == null) {
-            this.dateCrea = LocalDateTime.now();
-        }
-    }
+    @Enumerated(EnumType.STRING)
+    private Profil profil; // ENFANT / PROFESSIONNEL
 
     // ================= Relations =================
 
@@ -77,7 +65,7 @@ public class User {
         joinColumns = @JoinColumn(name = "user_id"),
         inverseJoinColumns = @JoinColumn(name = "session_id")
     )
-    private List<Session> sessions;
+    private List<Session> sessions; // User peut suivre plusieurs Sessions
 
     // ================= Constructors =================
     public User() {}
@@ -110,22 +98,21 @@ public class User {
     public String getNom() { return nom; }
     public void setNom(String nom) { this.nom = nom; }
 
+    public String getPrenom() { return prenom; }
+    public void setPrenom(String prenom) { this.prenom = prenom; }
+
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
 
-    /**
-     * Retourne le nom d'affichage.
-     * prenom supprimé — on utilise nom directement, ou la partie locale de l'email en fallback.
-     */
     public String getFullName() {
-        if (nom != null && !nom.isBlank()) {
-            return nom.trim();
+        if ((nom != null && !nom.isEmpty()) || (prenom != null && !prenom.isEmpty())) {
+            return (prenom != null ? prenom : "").trim() + " " + (nom != null ? nom : "").trim();
         }
-        if (email != null && !email.isBlank()) {
+        if (email != null && !email.isEmpty()) {
             try {
                 String local = email.split("@", 2)[0];
                 String display = local.replaceAll("[._]+", " ");
-                if (!display.isBlank())
+                if (display.length() > 0)
                     return Character.toUpperCase(display.charAt(0)) + display.substring(1);
                 return email;
             } catch (Exception e) { return email; }
