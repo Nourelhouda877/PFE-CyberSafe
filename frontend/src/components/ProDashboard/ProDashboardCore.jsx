@@ -1001,6 +1001,17 @@ export default function ProDashboardCore({ config }) {
               </div>
             ))}
 
+            {/* Cours Optionnels */}
+            <div
+              className="nav-link"
+              style={{ marginTop: 2 }}
+              onClick={() => navigate('/CoursOptionnel')}
+            >
+              <span style={{ fontSize: 14 }}>📚</span>
+              <span style={{ flex: 1, fontSize: 12.5 }}>Cours optionnels</span>
+              <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 99, background: 'rgba(34,211,238,0.12)', color: 'var(--accent)', fontWeight: 700 }}>17</span>
+            </div>
+
             {/* Quiz Final dans nav */}
             {allSessionsDone && (
               <div

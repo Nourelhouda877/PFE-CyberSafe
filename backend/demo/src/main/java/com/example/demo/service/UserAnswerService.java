@@ -3,74 +3,94 @@ package com.example.demo.service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
 import com.example.demo.entity.UserAnswer;
 import com.example.demo.repository.UserAnswerRepository;
-import org.springframework.stereotype.Service;
-
-import java.time.LocalDateTime;
-import java.util.List;
-
 
 @Service
 public class UserAnswerService {
 
     private final UserAnswerRepository userAnswerRepository;
 
-    public UserAnswerService(UserAnswerRepository userAnswerRepository){
+    public UserAnswerService(UserAnswerRepository userAnswerRepository) {
         this.userAnswerRepository = userAnswerRepository;
     }
 
-    // ── Sauvegarder une réponse ──
-    public UserAnswer saveAnswer(UserAnswer answer){
-        // ✅ Copier automatiquement le competenceTag depuis la question
-        if (answer.getCompetenceType() == null && answer.getQuestion() != null 
-            && answer.getQuestion().getCompetenceTag() != null) {
+    // ── Sauvegarder une réponse (simple, sans vérification) ──
+    public UserAnswer saveAnswer(UserAnswer answer) {
+        enrichAnswer(answer);
+        return userAnswerRepository.save(answer);
+    }
+
+    /**
+     * ✅ Sauvegarder une réponse avec anti-duplication
+     * Si l'utilisateur a déjà répondu à cette question → met à jour
+     * Sinon → crée une nouvelle réponse
+     * OBLIGATOIRE pour la persistance de progression.
+     */
+    public UserAnswer saveAnswerNoDuplicate(UserAnswer answer) {
+        if (answer.getUser() == null || answer.getQuestion() == null) {
+            return saveAnswer(answer);
+        }
+
+        Optional<UserAnswer> existing = userAnswerRepository.findByUserIdAndQuestionId(
+                answer.getUser().getId(),
+                answer.getQuestion().getId()
+        );
+
+        if (existing.isPresent()) {
+            UserAnswer existingAnswer = existing.get();
+            existingAnswer.setSelectedOption(answer.getSelectedOption());
+            existingAnswer.setIsCorrect(answer.getIsCorrect());
+            existingAnswer.setCompetenceType(answer.getCompetenceType());
+            existingAnswer.setDateAnswered(LocalDateTime.now());
+            return userAnswerRepository.save(existingAnswer);
+        }
+
+        enrichAnswer(answer);
+        return userAnswerRepository.save(answer);
+    }
+
+    /**
+     * ✅ NOUVEAU: Retourne les IDs de questions auxquelles l'utilisateur a déjà répondu
+     * Utilisé par le frontend pour restaurer la progression (skip les questions déjà faites).
+     */
+    public List<Long> getAnsweredQuestionIdsByUser(Long userId) {
+        return userAnswerRepository.findByUserId(userId)
+                .stream()
+                .filter(ua -> ua.getQuestion() != null)
+                .map(ua -> ua.getQuestion().getId())
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    // ── Récupérer les réponses d'un utilisateur ──
+    public List<UserAnswer> getAnswersByUser(Long userId) {
+        return userAnswerRepository.findByUserId(userId);
+    }
+
+    // ── Récupérer une réponse spécifique ──
+    public Optional<UserAnswer> getAnswerByUserAndQuestion(Long userId, Long questionId) {
+        return userAnswerRepository.findByUserIdAndQuestionId(userId, questionId);
+    }
+
+    // ── Supprimer une réponse ──
+    public void deleteAnswer(Long id) {
+        userAnswerRepository.deleteById(id);
+    }
+
+    // ── Helper: enrichit la réponse avec des données manquantes ──
+    private void enrichAnswer(UserAnswer answer) {
+        if (answer.getCompetenceType() == null
+                && answer.getQuestion() != null
+                && answer.getQuestion().getCompetenceTag() != null) {
             answer.setCompetenceType(answer.getQuestion().getCompetenceTag());
         }
         if (answer.getDateAnswered() == null) {
             answer.setDateAnswered(LocalDateTime.now());
         }
-        return userAnswerRepository.save(answer);
-    }
-
-    // ── Sauvegarder une réponse avec vérification anti-duplication ──
-    public UserAnswer saveAnswerNoDuplicate(UserAnswer answer){
-        // Vérifier si une réponse existe déjà pour cet utilisateur et cette question
-        Optional<UserAnswer> existing = userAnswerRepository.findByUserIdAndQuestionId(
-            answer.getUser().getId(),
-            answer.getQuestion().getId()
-        );
-        
-        if (existing.isPresent()) {
-            // Mettre à jour l'existant
-            UserAnswer existing_answer = existing.get();
-            existing_answer.setSelectedOption(answer.getSelectedOption());
-            existing_answer.setIsCorrect(answer.getIsCorrect());
-            existing_answer.setCompetenceType(answer.getCompetenceType());
-            existing_answer.setDateAnswered(LocalDateTime.now());
-            return userAnswerRepository.save(existing_answer);
-        }
-        
-        // Sinon créer une nouvelle
-        answer.setDateAnswered(LocalDateTime.now());
-        return userAnswerRepository.save(answer);
-    }
-
-    // ── Récupérer les réponses d'un utilisateur ──
-    public List<UserAnswer> getAnswersByUser(Long userId){
-        return userAnswerRepository.findByUserId(userId);
-    }
-
-    // ── Récupérer une réponse spécifique ──
-    public Optional<UserAnswer> getAnswerByUserAndQuestion(Long userId, Long questionId){
-        return userAnswerRepository.findByUserIdAndQuestionId(userId, questionId);
-    }
-
-    // ── Supprimer une réponse ──
-    public void deleteAnswer(Long id){
-        userAnswerRepository.deleteById(id);
     }
 }

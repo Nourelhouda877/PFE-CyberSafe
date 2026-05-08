@@ -105,7 +105,8 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
 
         // ── REGISTER mode: create account if not existing ─────────────────
         if (user != null) {
-            response.sendRedirect(frontendUrl + "/register?error=already_exists");
+            // ✅ CORRECTION : La route frontend est /signup, pas /register
+            response.sendRedirect(frontendUrl + "/signup?error=already_exists");
             return;
         }
 

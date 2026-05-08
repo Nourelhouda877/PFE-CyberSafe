@@ -84,6 +84,14 @@ public class SecurityConfig {
                 .userInfoEndpoint(userInfo -> 
                     userInfo.userService(oauth2UserService)
                 )
+                .authorizationEndpoint(auth ->
+                    // ✅ CORRECTION : Utiliser le HttpSessionOAuth2AuthorizationRequestRepository
+                    // pour persister les paramètres OAuth en session (côté serveur),
+                    // ce qui est plus fiable que les cookies SameSite=Lax sur redirect cross-origin.
+                    auth.authorizationRequestRepository(
+                        new org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizationRequestRepository()
+                    )
+                )
                 .successHandler(oauth2SuccessHandler)
             )
 

@@ -27,7 +27,7 @@ const LEVEL_ORDER = ["debutant", "intermediaire", "expert"];
 
 const LEVEL_ROUTES = {
   DEBUTANT:      "/DashboardProDebutant",
-  INTERMEDIAIRE: "/DashboardProIntermediaire",
+  INTERMEDIAIRE: "/DashboardProIntermediare",
   EXPERT:        "/DashboardProExpert",
 };
 
@@ -50,7 +50,7 @@ const LEVELS = [
   {
     id: "intermediaire",
     key: "INTERMEDIAIRE",
-    route: "/DashboardProIntermediaire",
+    route: "/DashboardProIntermediare",
     label: "Intermédiaire",
     emoji: "⚡",
     color: "#7c3aed",
@@ -311,10 +311,8 @@ export default function ProAccessNiveaux() {
     return "expert";
   }, [levelStatuses]);
 
-  useEffect(() => {
-    localStorage.setItem("userLevel", currentLevelId);
-    localStorage.setItem("proLevel", currentLevelId);
-  }, [currentLevelId]);
+  // Note: on ne stocke plus userLevel ici pour ne pas écraser la valeur du quiz.
+  // La navigation par carte utilise level.route directement (indépendant de localStorage).
 
   const returnRoute = LEVEL_ROUTES[currentLevelId.toUpperCase()] || "/DashboardProDebutant";
 

@@ -1733,6 +1733,41 @@ export default function DashboardProExpert({ initialUser }) {
               </div>
             )}
 
+            {/* Cours Optionnels — débloqué après quiz final Expert */}
+            {finalQuizDone ? (
+              <div
+                className="nav-link"
+                style={{
+                  marginTop: 4,
+                  background: "linear-gradient(90deg, rgba(167,139,250,0.10), rgba(34,211,238,0.06))",
+                  borderLeft: "3px solid #a78bfa",
+                  marginLeft: 8, paddingLeft: 11,
+                  cursor: "pointer",
+                  animation: "finalPulse 2.5s ease-in-out infinite",
+                }}
+                onClick={() => navigate("/CoursOptionnel")}
+              >
+                <span style={{ fontSize: 14 }}>📚</span>
+                <span style={{ fontSize: 12.5, color: "#a78bfa", fontWeight: 600 }}>Cours optionnels</span>
+                <span style={{ marginLeft: "auto", fontSize: 9, padding: "1px 6px", borderRadius: 99, background: "rgba(167,139,250,0.15)", border: "1px solid rgba(167,139,250,0.3)", color: "#a78bfa", fontWeight: 700 }}>17</span>
+              </div>
+            ) : (
+              <div
+                className="nav-link"
+                style={{
+                  marginTop: 4,
+                  opacity: 0.38,
+                  cursor: "not-allowed",
+                  marginLeft: 8,
+                }}
+                title="Validez le Quiz Final Expert pour débloquer"
+              >
+                <span style={{ fontSize: 14 }}>🔒</span>
+                <span style={{ fontSize: 12.5, color: "var(--text3)", fontWeight: 500 }}>Cours optionnels</span>
+                <span style={{ marginLeft: "auto", fontSize: 9, color: "var(--text3)" }}>Verrouillé</span>
+              </div>
+            )}
+
             <div className="sep" style={{ margin: "10px 14px" }} />
             <div className="nav-section-label">Parcours</div>
             {parcours.map((p, pIdx) => {
@@ -1854,7 +1889,7 @@ export default function DashboardProExpert({ initialUser }) {
               <NotifBell notifications={notifications} readIds={readNotifIds} onMarkRead={id => setReadNotifIds(s => new Set([...s, id]))} onMarkAllRead={() => setReadNotifIds(new Set(notifications.map(n => n.id)))} />
               <UserDropdown user={user} onEditProfile={() => setShowProfile(true)} onLogout={() => {
                 AuthService.logout();
-                navigate("/login");
+                navigate("/");
               }} />
             </div>
           </header>
@@ -2047,8 +2082,30 @@ export default function DashboardProExpert({ initialUser }) {
                           Toutes sessions + Quiz de session + Quiz Final validés · {xp} XP accumulés · Score final {finalQuizScore?.pct}%
                         </p>
                       </div>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: "rgba(248,113,113,.08)", border: "1px solid rgba(248,113,113,.2)", fontSize: 13, fontWeight: 600, color: "#f87171" }}>
-                        {Ic.trophy("#f87171")} Expert SafeCyber certifié 🔥
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 10 }}>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: "rgba(248,113,113,.08)", border: "1px solid rgba(248,113,113,.2)", fontSize: 13, fontWeight: 600, color: "#f87171" }}>
+                          {Ic.trophy("#f87171")} Expert SafeCyber certifié 🔥
+                        </div>
+                        {/* Bouton Cours Optionnels — débloqué */}
+                        <button
+                          onClick={() => navigate("/CoursOptionnel")}
+                          style={{
+                            display: "inline-flex", alignItems: "center", gap: 10,
+                            padding: "11px 22px", borderRadius: 10,
+                            background: "linear-gradient(135deg, rgba(167,139,250,0.18), rgba(34,211,238,0.12))",
+                            border: "1px solid rgba(167,139,250,0.4)",
+                            cursor: "pointer", fontSize: 13, fontWeight: 700,
+                            color: "#a78bfa", transition: "all .2s",
+                            boxShadow: "0 0 18px rgba(167,139,250,0.18)",
+                          }}
+                          onMouseEnter={e => { e.currentTarget.style.background = "linear-gradient(135deg, rgba(167,139,250,0.28), rgba(34,211,238,0.18))"; e.currentTarget.style.boxShadow = "0 0 28px rgba(167,139,250,0.3)"; }}
+                          onMouseLeave={e => { e.currentTarget.style.background = "linear-gradient(135deg, rgba(167,139,250,0.18), rgba(34,211,238,0.12))"; e.currentTarget.style.boxShadow = "0 0 18px rgba(167,139,250,0.18)"; }}
+                        >
+                          <span style={{ fontSize: 16 }}>📚</span>
+                          <span>Accéder aux cours optionnels</span>
+                          <span style={{ fontSize: 9, padding: "2px 7px", borderRadius: 99, background: "rgba(167,139,250,0.2)", border: "1px solid rgba(167,139,250,0.35)" }}>17 cours</span>
+                          {Ic.arrow("#a78bfa", 13)}
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -2121,6 +2178,68 @@ export default function DashboardProExpert({ initialUser }) {
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

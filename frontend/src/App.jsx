@@ -27,6 +27,7 @@ import PrivateRoute from './components/PrivateRoute';
 import CyberSecurityHomepage from './pages/CyberSecurityHomepage';
 import AdminLoginPage from './pages/AdminLoginPage';
 import AdminDashboard from './pages/AdminDashboard';
+import DashboardCoursOptionnel from './pages/DashboardCoursOptionnel';
 
 import { getUserFromToken } from './utils/token';
 import { LEVEL_ROUTES } from './services/LevelService';
@@ -48,11 +49,14 @@ const NO_REDIRECT_PATHS = [
   '/ProfessionalQuiz',
   '/profile',
   '/unauthorized',
+  '/CoursOptionnel',
 ];
 
 function OAuthTokenHandler({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [oauthProcessing, setOauthProcessing] = React.useState(false);
+  const [oauthError, setOauthError] = React.useState(null);
 
   useEffect(() => {
 
@@ -62,14 +66,50 @@ function OAuthTokenHandler({ children }) {
     );
     if (isProtectedPage) return;
 
-    // ── Gestion OAuth token dans URL ──
     const params = new URLSearchParams(window.location.search);
     const oauthToken = params.get('accessToken');
+    const oauthError = params.get('error');
 
+    // ── Gestion des erreurs OAuth renvoyées par le backend ──
+    if (oauthError) {
+      params.delete('error');
+      const newSearch = params.toString();
+      window.history.replaceState(
+        {},
+        document.title,
+        window.location.pathname + (newSearch ? '?' + newSearch : '')
+      );
+
+      // Nettoyer sessionStorage OAuth pending
+      sessionStorage.removeItem('oauth_pending_mode');
+      sessionStorage.removeItem('oauth_pending_role');
+      sessionStorage.removeItem('oauth_pending_age');
+      sessionStorage.removeItem('oauth_pending_profession');
+
+      if (oauthError === 'not_registered') {
+        navigate('/signup?error=not_registered');
+      } else if (oauthError === 'already_exists') {
+        // ✅ CORRECTION : le backend renvoyait vers /register (inexistant), maintenant /signup
+        navigate('/signup?error=already_exists');
+      } else if (oauthError === 'role_required') {
+        navigate('/signup?error=role_required');
+      }
+      return;
+    }
+
+    // ── Gestion OAuth token dans URL ──
     if (oauthToken) {
+      setOauthProcessing(true);
+
       localStorage.setItem('accessToken', oauthToken);
 
-      // reset niveau → force quiz
+      // ✅ CORRECTION : Nettoyer sessionStorage OAuth pending après succès
+      sessionStorage.removeItem('oauth_pending_mode');
+      sessionStorage.removeItem('oauth_pending_role');
+      sessionStorage.removeItem('oauth_pending_age');
+      sessionStorage.removeItem('oauth_pending_profession');
+
+      // reset niveau → force quiz si niveau absent du JWT
       localStorage.removeItem('userLevel');
 
       params.delete('accessToken');
@@ -83,11 +123,15 @@ function OAuthTokenHandler({ children }) {
     }
 
     const user = getUserFromToken();
-    if (!user) return;
+    if (!user) {
+      setOauthProcessing(false);
+      return;
+    }
 
     // ── ADMIN priorité ──
     if (user.role === 'ADMIN') {
       navigate('/admin/dashboard');
+      setOauthProcessing(false);
       return;
     }
 
@@ -128,7 +172,28 @@ function OAuthTokenHandler({ children }) {
       navigate('/profile');
     }
 
+    setOauthProcessing(false);
+
   }, [navigate, location.pathname]);
+
+  // ✅ CORRECTION : Afficher un écran de chargement pendant le traitement OAuth
+  // pour éviter tout flash de contenu ou redirection prématurée
+  if (oauthProcessing) {
+    return (
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        height: '100vh', background: '#0f172a', color: '#fff', flexDirection: 'column', gap: '16px'
+      }}>
+        <div style={{
+          width: '48px', height: '48px', border: '3px solid #3b82f6',
+          borderTopColor: 'transparent', borderRadius: '50%',
+          animation: 'spin 0.8s linear infinite'
+        }} />
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+        <p style={{ fontSize: '14px', color: '#94a3b8' }}>Finalisation de l'inscription...</p>
+      </div>
+    );
+  }
 
   return children;
 }
@@ -154,6 +219,7 @@ export default function App() {
             <Route path="/DashboardProDebutant" element={<DashboardProDebutant />} />
             <Route path="/DashboardProIntermediare" element={<DashboardProIntermediare />} />
             <Route path="/DashboardProExpert" element={<DashboardProExpert />} />
+            <Route path="/CoursOptionnel" element={<DashboardCoursOptionnel />} />
           </Route>
 
           {/* ── ENFANT ── */}

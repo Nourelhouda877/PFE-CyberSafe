@@ -1867,8 +1867,8 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
               <NotifBell notifications={notifications} readIds={readNotifIds} onMarkRead={id => setReadNotifIds(s => new Set([...s, id]))} onMarkAllRead={() => setReadNotifIds(new Set(notifications.map(n => n.id)))} />
               <UserDropdown user={user} onEditProfile={() => setShowProfile(true)} onLogout={() => {
                 AuthService.logout();
-                if (onNavigate) onNavigate("/login");
-                else navigate("/login");
+                if (onNavigate) onNavigate("/");
+                else navigate("/");
               }} />
             </div>
           </header>

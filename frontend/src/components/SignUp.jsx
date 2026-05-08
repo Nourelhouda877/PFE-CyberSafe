@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 
@@ -34,6 +34,25 @@ export default function SignUp() {
   const [oauthAge, setOauthAge]               = useState('');
   const [oauthProfession, setOauthProfession] = useState('');
 
+  // ✅ CORRECTION : Lire les erreurs OAuth renvoyées par le backend dans l'URL
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const errorParam = params.get('error');
+    if (errorParam === 'already_exists') {
+      setError('Un compte existe déjà avec cet email Google/Facebook. Veuillez vous connecter.');
+    } else if (errorParam === 'role_required') {
+      setError('Le profil (Enfant ou Professionnel) est requis pour l\'inscription.');
+    } else if (errorParam === 'not_registered') {
+      setError('Aucun compte trouvé. Veuillez d\'abord vous inscrire.');
+    }
+    if (errorParam) {
+      // Nettoyer l'URL
+      params.delete('error');
+      window.history.replaceState({}, document.title,
+        window.location.pathname + (params.toString() ? '?' + params.toString() : ''));
+    }
+  }, []);
+
   const validate = () => {
     if (!fullName.trim()) return 'Le nom complet est requis.';
     const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -49,42 +68,32 @@ export default function SignUp() {
     e.preventDefault();
     setError(null);
     setSuccess(null);
-
     const v = validate();
     if (v) { setError(v); return; }
-
     setLoading(true);
     try {
       const nameParts = fullName.trim().split(' ');
       const prenom = nameParts[0] || '';
       const nom    = nameParts.slice(1).join(' ') || '';
-
       const payload = {
-        email, password,
-        prenom, nom,
+        email, password, prenom, nom,
         profil, role: profil,
         niveau: 'DEBUTANT',
         profession: profil === 'PROFESSIONNEL' ? profession : '',
         age: profil === 'ENFANT' ? (age ? parseInt(age) : null) : null,
       };
-
       const res = await api.post('/auth/register', payload);
       const token = res.data.accessToken;
-
       if (token) localStorage.setItem('accessToken', token);
       localStorage.removeItem('userLevel');
-
       localStorage.setItem('userPrenom', prenom);
-      localStorage.setItem('userNom',    nom);
-
+      localStorage.setItem('userNom', nom);
       setSuccess("Inscription réussie — redirection vers le quiz...");
-
       setTimeout(() => {
         if (profil === 'ENFANT')             navigate('/EnfantQuiz');
         else if (profil === 'PROFESSIONNEL') navigate('/ProfessionalQuiz');
         else                                 navigate('/profile');
       }, 800);
-
     } catch (err) {
       console.error('Signup error:', err);
       if (err.request && !err.response) {
@@ -117,9 +126,31 @@ export default function SignUp() {
     }
     setError(null);
 
-    localStorage.setItem('oauthProfil', oauthProfil);
-    localStorage.setItem('oauthAge', oauthAge);
-    localStorage.setItem('oauthProfession', oauthProfession);
+    // ✅ CORRECTION : SameSite=None;Secure est requis pour les flux OAuth cross-site.
+    // SameSite=Lax bloque les cookies lors de la redirection depuis Google/Facebook → backend.
+    // Note: SameSite=None nécessite Secure (HTTPS en production).
+    // En développement HTTP, on utilise aussi localStorage comme fallback.
+    const isSecure = window.location.protocol === 'https:';
+    const sameSiteAttr = isSecure ? 'SameSite=None; Secure' : 'SameSite=Lax';
+
+    document.cookie = `oauth_mode=register; path=/; max-age=300; ${sameSiteAttr}`;
+    document.cookie = `oauth_role=${oauthProfil}; path=/; max-age=300; ${sameSiteAttr}`;
+
+    if (oauthProfil === 'ENFANT') {
+      document.cookie = `oauth_age=${oauthAge}; path=/; max-age=300; ${sameSiteAttr}`;
+      document.cookie = `oauth_profession=; path=/; max-age=0`;
+    } else {
+      document.cookie = `oauth_profession=${encodeURIComponent(oauthProfession.trim())}; path=/; max-age=300; ${sameSiteAttr}`;
+      document.cookie = `oauth_age=; path=/; max-age=0`;
+    }
+
+    // ✅ FALLBACK localStorage : en dev HTTP, SameSite=None est rejeté.
+    // Le backend OAuthTokenHandler lira ces valeurs via le paramètre "state" si les cookies échouent.
+    // (Voir aussi la solution recommandée : passer les paramètres via le state OAuth2)
+    sessionStorage.setItem('oauth_pending_mode', 'register');
+    sessionStorage.setItem('oauth_pending_role', oauthProfil);
+    sessionStorage.setItem('oauth_pending_age', oauthProfil === 'ENFANT' ? oauthAge : '');
+    sessionStorage.setItem('oauth_pending_profession', oauthProfil === 'PROFESSIONNEL' ? oauthProfession.trim() : '');
 
     const base = api.defaults.baseURL || '';
     window.location.href = `${base}/oauth2/authorization/${oauthProvider}`;
@@ -150,11 +181,9 @@ export default function SignUp() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
           <div className="glass-morphism rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-white/20">
             <h3 className="text-lg font-bold orbitron text-white mb-1 text-center">
-              Connexion avec {oauthProvider === 'google' ? '🔵 Google' : '🔷 Facebook'}
+              {oauthProvider === 'google' ? '🔵 Google' : '🔷 Facebook'}
             </h3>
-            <p className="text-xs text-gray-400 text-center mb-4">
-              Quelques informations supplémentaires
-            </p>
+            <p className="text-xs text-gray-400 text-center mb-4">Quelques informations supplémentaires</p>
 
             {error && (
               <div className="mb-3 p-2 rounded-lg bg-red-500/20 border border-red-500/50 text-red-300 text-xs">{error}</div>
@@ -289,12 +318,12 @@ export default function SignUp() {
               <button type="button" onClick={() => handleOAuth('google')}
                 className="flex items-center justify-center gap-1 py-2 px-2 glass-morphism rounded-lg hover:bg-white/20 transition-all border-white/20 text-xs">
                 <img src="https://www.svgrepo.com/show/355037/google.svg" alt="Google" className="w-4 h-4" />
-                <span className="font-semibold hidden sm:inline">Google</span>
+                <span className="font-semibold">Google</span>
               </button>
               <button type="button" onClick={() => handleOAuth('facebook')}
                 className="flex items-center justify-center gap-1 py-2 px-2 glass-morphism rounded-lg hover:bg-white/20 transition-all border-white/20 text-xs">
                 <img src="https://www.svgrepo.com/show/303145/facebook-icon-1-logo.svg" alt="Facebook" className="w-4 h-4" />
-                <span className="font-semibold hidden sm:inline">Facebook</span>
+                <span className="font-semibold">Facebook</span>
               </button>
             </div>
 
@@ -318,3 +347,6 @@ export default function SignUp() {
     </div>
   );
 }
+
+
+
