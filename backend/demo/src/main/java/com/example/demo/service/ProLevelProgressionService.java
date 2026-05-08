@@ -1,28 +1,23 @@
 package com.example.demo.service;
 
-import com.example.demo.entity.Question;
-import com.example.demo.entity.Quiz;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.stereotype.Service;
+
+import com.example.demo.entity.Score;
 import com.example.demo.entity.Session;
-import com.example.demo.entity.User;
-import com.example.demo.entity.UserAnswer;
 import com.example.demo.enums.Niveau;
 import com.example.demo.enums.Profil;
 import com.example.demo.repository.QuestionRepository;
 import com.example.demo.repository.QuizRepository;
+import com.example.demo.repository.ScoreRepository;
 import com.example.demo.repository.SessionRepository;
 import com.example.demo.repository.UserAnswerRepository;
-import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-/**
- * Service pour gérer la progression des niveaux PRO
- * Débutant → Intermédiaire → Expert
- * 
- * Hiérarchie: Session → Quiz → Question
- */
 @Service
 public class ProLevelProgressionService {
 
@@ -30,191 +25,202 @@ public class ProLevelProgressionService {
     private final SessionRepository sessionRepository;
     private final QuestionRepository questionRepository;
     private final QuizRepository quizRepository;
+    private final ScoreRepository scoreRepository;
+
+    // Nombre de sessions par niveau (valeur de référence si la BDD ne retourne rien)
+    private static final int SESSIONS_PAR_NIVEAU = 4;
 
     public ProLevelProgressionService(
             UserAnswerRepository userAnswerRepository,
             SessionRepository sessionRepository,
             QuestionRepository questionRepository,
-            QuizRepository quizRepository) {
+            QuizRepository quizRepository,
+            ScoreRepository scoreRepository) {
         this.userAnswerRepository = userAnswerRepository;
         this.sessionRepository = sessionRepository;
         this.questionRepository = questionRepository;
         this.quizRepository = quizRepository;
+        this.scoreRepository = scoreRepository;
     }
 
     /**
-     * Récupère la progression globale de l'utilisateur par niveau
-     * Retourne pour chaque niveau:
-     * - answered: nombre de questions répondues
-     * - total: nombre total de questions
-     * - completed: si le niveau est complété (answered >= total)
-     * - unlocked: si le niveau est débloqué
+     * Récupère les sessions d'un niveau PRO.
+     * Essaie plusieurs stratégies pour maximiser les chances de trouver les sessions.
      */
+    private List<Session> getSessionsForLevel(Niveau niveau) {
+        // Stratégie 1 : profil + niveau (cas nominal)
+        List<Session> sessions =
+            sessionRepository.findByProfilAndNiveauOrderByOrdre(Profil.PROFESSIONNEL, niveau);
+        if (sessions != null && !sessions.isEmpty()) return sessions;
+
+        // Stratégie 2 : niveau seulement (si profil non renseigné en BDD)
+        sessions = sessionRepository.findAll().stream()
+            .filter(s -> niveau.equals(s.getNiveau()))
+            .sorted((a, b) -> {
+                int oa = a.getOrdre() != null ? a.getOrdre() : 0;
+                int ob = b.getOrdre() != null ? b.getOrdre() : 0;
+                return Integer.compare(oa, ob);
+            })
+            .toList();
+        return sessions != null ? sessions : java.util.Collections.emptyList();
+    }
+
+    /**
+     * Collecte les IDs de sessions complétées pour un utilisateur.
+     *
+     * TROIS sources combinées (OR) pour couvrir tous les cas :
+     *   1. Scores dont quiz.session existe et QuizType = NORMAL (quiz de session)
+     *   2. Scores avec sessionId direct (enregistrés par saveSessionScore() sans quiz)
+     *   3. Sessions auxquelles l'utilisateur est inscrit (enrolledSessionIds)
+     */
+    private Set<Long> getCompletedSessionIds(Long userId) {
+        Set<Long> completedIds = new HashSet<>();
+
+        // Source 1 : scores liés à un quiz de session (NORMAL)
+        try {
+            List<Long> viaQuiz = scoreRepository.findCompletedSessionIdsByUserId(userId);
+            if (viaQuiz != null) completedIds.addAll(viaQuiz);
+        } catch (Exception ignored) {}
+
+        // Source 2 : scores avec sessionId direct (saveSessionScore() du frontend)
+        try {
+            List<Long> viaDirect = scoreRepository.findDirectSessionIdsByUserId(userId);
+            if (viaDirect != null) completedIds.addAll(viaDirect);
+        } catch (Exception ignored) {}
+
+        return completedIds;
+    }
+
+    /**
+     * Compte les sessions complétées pour un niveau via les scores.
+     *
+     * Utilise deux approches et prend le maximum :
+     *   A) Comptage via IDs de sessions (croisement avec sessions BDD)
+     *   B) Comptage direct via ScoreRepository.countCompletedSessionsByNiveauAndProfil
+     */
+    private int countCompletedForLevel(Long userId, Niveau niveau, List<Session> sessions) {
+        Set<Long> completedIds = getCompletedSessionIds(userId);
+
+        // Approche A : croisement avec les sessions de la BDD
+        int countA = (int) sessions.stream()
+            .filter(s -> completedIds.contains(s.getId()))
+            .count();
+
+        // Approche B : requête directe niveau+profil (plus fiable si sessions bien taguées)
+        int countB = 0;
+        try {
+            Long countB_long = scoreRepository.countCompletedSessionsByNiveauAndProfil(
+                userId, niveau, Profil.PROFESSIONNEL);
+            countB = countB_long != null ? countB_long.intValue() : 0;
+        } catch (Exception ignored) {}
+
+        // On prend le maximum des deux approches
+        return Math.max(countA, countB);
+    }
+
+    public boolean isFinalQuizPassed(Long userId, Niveau niveau) {
+        List<String> keywords = switch (niveau) {
+            case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
+            case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
+            case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
+        };
+        return keywords.stream()
+            .anyMatch(kw -> scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, kw));
+    }
+
+    public Double getFinalQuizBestScore(Long userId, Niveau niveau) {
+        List<Score> allScores = scoreRepository.findByUserId(userId);
+        List<String> keywords = switch (niveau) {
+            case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
+            case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
+            case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
+        };
+        return allScores.stream()
+            .filter(s -> s.getLabel() != null && s.getScore() != null && s.getScore() >= 70
+                && keywords.stream().anyMatch(kw -> s.getLabel().contains(kw)))
+            .mapToDouble(Score::getScore)
+            .max()
+            .orElse(-1);
+    }
+
     public Map<String, Object> getUserLevelProgression(Long userId) {
         Map<String, Object> progression = new HashMap<>();
 
-        // Récupérer toutes les réponses de l'utilisateur
-        List<UserAnswer> userAnswers = userAnswerRepository.findByUserId(userId);
-
-        // Pour chaque niveau PROFESSIONNEL
         for (Niveau niveau : new Niveau[]{Niveau.DEBUTANT, Niveau.INTERMEDIAIRE, Niveau.EXPERT}) {
             Map<String, Object> levelData = new HashMap<>();
 
-            // Récupérer toutes les sessions pour ce niveau et profil
-            List<Session> sessions = sessionRepository.findByNiveauAndProfil(niveau, Profil.PROFESSIONNEL);
+            List<Session> sessions = getSessionsForLevel(niveau);
+            // Utilise SESSIONS_PAR_NIVEAU si la BDD ne retourne rien (fallback)
+            int totalSessions = sessions.isEmpty() ? SESSIONS_PAR_NIVEAU : sessions.size();
 
-            // Compter les questions totales pour ce niveau
-            int totalQuestions = 0;
-            for (Session session : sessions) {
-                List<Quiz> quizzes = quizRepository.findBySessionId(session.getId());
-                for (Quiz quiz : quizzes) {
-                    List<Question> questions = questionRepository.findByQuizId(quiz.getId());
-                    totalQuestions += questions.size();
-                }
-            }
+            int completedCount = countCompletedForLevel(userId, niveau, sessions);
+            // Plafonner à totalSessions pour éviter des valeurs aberrantes
+            completedCount = Math.min(completedCount, totalSessions);
 
-            // Compter les réponses de l'utilisateur pour ce niveau
-            int answeredQuestions = 0;
-            for (UserAnswer answer : userAnswers) {
-                Question question = answer.getQuestion();
-                if (question != null && question.getQuiz() != null) {
-                    Quiz quiz = question.getQuiz();
-                    if (quiz.getSession() != null) {
-                        if (quiz.getSession().getNiveau() == niveau &&
-                            quiz.getSession().getProfil() == Profil.PROFESSIONNEL) {
-                            answeredQuestions++;
-                        }
-                    }
-                }
-            }
+            boolean finalQuizPassed = isFinalQuizPassed(userId, niveau);
+            double bestFinalScore   = getFinalQuizBestScore(userId, niveau);
 
-            boolean completed = totalQuestions > 0 && answeredQuestions >= totalQuestions;
-            levelData.put("answered", answeredQuestions);
-            levelData.put("total", totalQuestions);
-            levelData.put("completed", completed);
-            levelData.put("percentage", totalQuestions > 0 ? (answeredQuestions * 100) / totalQuestions : 0);
+            boolean allSessionsDone = completedCount >= totalSessions;
+            boolean completed       = allSessionsDone && finalQuizPassed;
 
+            // percentage : 90% pour les sessions + 10% pour le quiz final
+            int sessionPct = (completedCount * 90) / totalSessions;
+            int quizPct    = finalQuizPassed ? 10 : 0;
+            int percentage = Math.min(100, sessionPct + quizPct);
+
+            levelData.put("answered",       completedCount);
+            levelData.put("total",          totalSessions);
+            levelData.put("completed",      completed);
+            levelData.put("percentage",     percentage);
+            levelData.put("finalQuizDone",  finalQuizPassed);
+            levelData.put("finalQuizScore", bestFinalScore >= 0 ? bestFinalScore : null);
             progression.put(niveau.toString(), levelData);
         }
 
-        // Déterminer les niveaux débloqués
         Map<String, Boolean> unlocked = new HashMap<>();
-        Map<String, Object> debutantData = (Map<String, Object>) progression.get("DEBUTANT");
-        Map<String, Object> intermediateData = (Map<String, Object>) progression.get("INTERMEDIAIRE");
-        Map<String, Object> expertData = (Map<String, Object>) progression.get("EXPERT");
+        boolean debDone   = Boolean.TRUE.equals(((Map<?,?>) progression.get("DEBUTANT")).get("completed"));
+        boolean interDone = Boolean.TRUE.equals(((Map<?,?>) progression.get("INTERMEDIAIRE")).get("completed"));
 
-        unlocked.put("DEBUTANT", true); // Toujours débloqué
-        unlocked.put("INTERMEDIAIRE", (Boolean) debutantData.get("completed"));
-        unlocked.put("EXPERT", (Boolean) intermediateData.get("completed"));
-
+        unlocked.put("DEBUTANT",      true);
+        unlocked.put("INTERMEDIAIRE", debDone);
+        unlocked.put("EXPERT",        interDone);
         progression.put("unlocked", unlocked);
 
-        // Déterminer le niveau actuel
-        if ((Boolean) debutantData.get("completed") && (Boolean) intermediateData.get("completed")) {
-            progression.put("currentLevel", "EXPERT");
-        } else if ((Boolean) debutantData.get("completed")) {
-            progression.put("currentLevel", "INTERMEDIAIRE");
-        } else {
-            progression.put("currentLevel", "DEBUTANT");
-        }
+        if (debDone && interDone) progression.put("currentLevel", "EXPERT");
+        else if (debDone)         progression.put("currentLevel", "INTERMEDIAIRE");
+        else                      progression.put("currentLevel", "DEBUTANT");
 
         return progression;
     }
 
-    /**
-     * Vérifie si un niveau est complété pour un utilisateur
-     */
     public boolean isLevelCompleted(Long userId, Niveau niveau) {
-        List<UserAnswer> userAnswers = userAnswerRepository.findByUserId(userId);
-
-        // Récupérer toutes les sessions pour ce niveau
-        List<Session> sessions = sessionRepository.findByNiveauAndProfil(niveau, Profil.PROFESSIONNEL);
-
-        // Compter les questions totales
-        int totalQuestions = 0;
-        for (Session session : sessions) {
-            List<Quiz> quizzes = quizRepository.findBySessionId(session.getId());
-            for (Quiz quiz : quizzes) {
-                List<Question> questions = questionRepository.findByQuizId(quiz.getId());
-                totalQuestions += questions.size();
-            }
-        }
-
-        // Compter les réponses
-        int answeredQuestions = 0;
-        for (UserAnswer answer : userAnswers) {
-            Question question = answer.getQuestion();
-            if (question != null && question.getQuiz() != null) {
-                Quiz quiz = question.getQuiz();
-                if (quiz.getSession() != null) {
-                    if (quiz.getSession().getNiveau() == niveau &&
-                        quiz.getSession().getProfil() == Profil.PROFESSIONNEL) {
-                        answeredQuestions++;
-                    }
-                }
-            }
-        }
-
-        return totalQuestions > 0 && answeredQuestions >= totalQuestions;
+        List<Session> sessions = getSessionsForLevel(niveau);
+        int total = sessions.isEmpty() ? SESSIONS_PAR_NIVEAU : sessions.size();
+        int completed = countCompletedForLevel(userId, niveau, sessions);
+        return completed >= total && isFinalQuizPassed(userId, niveau);
     }
 
-    /**
-     * Vérifie si un niveau est débloqué
-     */
     public boolean isLevelUnlocked(Long userId, Niveau niveau) {
-        if (niveau == Niveau.DEBUTANT) {
-            return true; // Toujours débloqué
-        }
-
-        if (niveau == Niveau.INTERMEDIAIRE) {
-            return isLevelCompleted(userId, Niveau.DEBUTANT);
-        }
-
-        if (niveau == Niveau.EXPERT) {
-            return isLevelCompleted(userId, Niveau.INTERMEDIAIRE);
-        }
-
+        if (niveau == Niveau.DEBUTANT)      return true;
+        if (niveau == Niveau.INTERMEDIAIRE) return isLevelCompleted(userId, Niveau.DEBUTANT);
+        if (niveau == Niveau.EXPERT)        return isLevelCompleted(userId, Niveau.INTERMEDIAIRE);
         return false;
     }
 
-    /**
-     * Récupère le nombre de questions répondues pour un niveau
-     */
     public int getAnsweredQuestionsForLevel(Long userId, Niveau niveau) {
-        List<UserAnswer> userAnswers = userAnswerRepository.findByUserId(userId);
-
-        int answered = 0;
-        for (UserAnswer answer : userAnswers) {
-            Question question = answer.getQuestion();
-            if (question != null && question.getQuiz() != null) {
-                Quiz quiz = question.getQuiz();
-                if (quiz.getSession() != null) {
-                    if (quiz.getSession().getNiveau() == niveau &&
-                        quiz.getSession().getProfil() == Profil.PROFESSIONNEL) {
-                        answered++;
-                    }
-                }
-            }
-        }
-
-        return answered;
+        List<Session> sessions = getSessionsForLevel(niveau);
+        return countCompletedForLevel(userId, niveau, sessions);
     }
 
-    /**
-     * Récupère le nombre total de questions pour un niveau
-     */
     public int getTotalQuestionsForLevel(Niveau niveau) {
-        List<Session> sessions = sessionRepository.findByNiveauAndProfil(niveau, Profil.PROFESSIONNEL);
-
-        int total = 0;
-        for (Session session : sessions) {
-            List<Quiz> quizzes = quizRepository.findBySessionId(session.getId());
-            for (Quiz quiz : quizzes) {
-                List<Question> questions = questionRepository.findByQuizId(quiz.getId());
-                total += questions.size();
-            }
-        }
-
-        return total;
+        List<Session> sessions = getSessionsForLevel(niveau);
+        return sessions.isEmpty() ? SESSIONS_PAR_NIVEAU : sessions.size();
     }
 }
+
+
+
+
+
+
+

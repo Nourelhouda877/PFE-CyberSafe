@@ -82,7 +82,7 @@ public class AuthService {
         user.setPrenom(request.getPrenom() != null ? request.getPrenom() : "");
         user.setNom(request.getNom() != null ? request.getNom() : "");
         user.setAge(request.getAge());
-        user.setNiveau(request.getNiveau());
+        // niveau NOT set here: quiz determines it
         user.setProfession(request.getProfession());
         user.setProfil(request.getProfil());
         user.setRole(request.getRole());

@@ -4,12 +4,36 @@ import api from "../api/axios";
 import useDashboardBDD from "../hooks/useDashboardBDD";
 import AuthService from "../services/AuthService";
 import { fetchUserProfile, updateUserProfile } from "../services/LevelService";
+import AIRecommendationsModal from '../components/AIRecommendationsModal';
+import useRecommendationOnce from '../hooks/useRecommendationOnce';
+import ChatbotButton from '../components/CyberBot/chatbotButton';
+import RecommendationsHistoryModal from '../components/RecommendationsHistoryModal';
+
+
+// Convertit les réponses du format Pro (index d'option) en QuestionResult pour l'IA
+function buildProQuestionResults(answersObj, questions) {
+  if (!answersObj || !questions || questions.length === 0) return [];
+  return questions.map((q, i) => {
+    const selectedIdx = answersObj[i];
+    const isTimeout = selectedIdx === -1 || selectedIdx === undefined;
+    const isCorrect = !isTimeout && selectedIdx === q.a;
+    return {
+      questionText:  q.q || '',
+      userAnswer:    (!isTimeout && selectedIdx >= 0) ? (q.opts[selectedIdx] || '') : '(pas de réponse - timeout)',
+      correctAnswer: q.opts[q.a] || '',
+      isCorrect,
+      competenceTag: q.competenceTag || null,
+    };
+  }).filter(q => q.questionText);
+}
 
 
 // src/pages/DashboardProDebutant.jsx
 // Dashboard Professionnel — Niveau Débutant
 
 import ProDashboardCore from '../components/ProDashboard/ProDashboardCore';
+import { SessionsView, ModulesView, AnalyticsView, AchievementsView, AchievementToast } from '../components/ProDashboard/DashboardSections';
+import { useAchievements } from '../hooks/useAchievements';
 
 const CONFIG = {
   niveau: 'DEBUTANT',
@@ -498,7 +522,7 @@ function SessionGeneralQuiz({ session, parcours, userId, onComplete, onBack, alr
             </div>
           </div>
           <div style={{ display: "flex", gap: 10 }}>
-            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete({ score, total, pct, answers, session })}>
+            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete({ score, total, pct, answers, session, questions })}>
               {Ic.arrow()} Continuer
             </button>
             <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
@@ -621,11 +645,6 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
     if (!userId) return;
     try {
       // ✅ Vérifier si le quiz final est déjà enregistré avant de sauvegarder
-      const checkRes = await api.get("/api/scores/final-quiz-done", {
-        params: { userId, label: "Quiz Final Niveau" }
-      }).catch(() => ({ data: { done: false } }));
-      if (checkRes.data?.done) return; // déjà sauvegardé, on ne re-sauvegarde pas
-
       for (let i = 0; i < QUESTIONS.length; i++) {
         const q = QUESTIONS[i];
         const selectedIdx = answersObj[i];
@@ -653,7 +672,7 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
       await api.post("/api/scores", {
         user: { id: userId },
         score: finalPct,
-        label: "Quiz Final Niveau Débutant — Professionnel",
+        label: "Quiz Final — Pro Débutant",
         datePassage: new Date().toISOString(),
       }).catch(() => {});
     } catch {}
@@ -710,29 +729,48 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
   };
 
   if (phase === "intro") {
+    // Score précédent — afficher mais permettre de repasser
+    const prevPct = initialScore?.pct ?? 0;
+    const prevPassed = prevPct >= 70;
+
     if (finalQuizDone) return (
-      <div className="as" style={{ maxWidth: 580, margin: "0 auto" }}>
-        <div className="card" style={{ padding: "40px 36px", borderColor: "rgba(52,211,153,0.25)", background: "rgba(52,211,153,0.02)", textAlign: "center" }}>
-          <div style={{ width: 72, height: 72, borderRadius: "50%", background: "rgba(52,211,153,0.1)", border: "1px solid rgba(52,211,153,0.28)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 18px", fontSize: 32 }}>🔒</div>
-          <div className="serif" style={{ fontSize: 22, color: "#34d399", marginBottom: 8, fontStyle: "italic" }}>Quiz Final déjà complété</div>
+      <div className="as" style={{ maxWidth: 620, margin: "0 auto" }}>
+        <div className="card" style={{ padding: "36px 32px", borderColor: prevPassed ? "rgba(52,211,153,0.25)" : "rgba(248,113,113,0.25)", background: prevPassed ? "rgba(52,211,153,0.02)" : "rgba(248,113,113,0.02)", textAlign: "center" }}>
+          <div style={{ fontSize: 52, marginBottom: 14 }}>{prevPassed ? "✅" : "🔄"}</div>
+          <div className="serif" style={{ fontSize: 22, color: prevPassed ? "#34d399" : "#f87171", marginBottom: 8, fontStyle: "italic" }}>
+            {prevPassed ? "Niveau Débutant validé !" : "Score insuffisant — Réessayez"}
+          </div>
           <div style={{ fontSize: 13, color: "var(--text3)", lineHeight: 1.75, marginBottom: 22 }}>
-            Vous avez déjà passé ce quiz final.<br />
-            Vos réponses ont été enregistrées et alimentent le système de recommandations.<br />
-            <span style={{ color: "var(--text2)", fontWeight: 500 }}>Ce quiz ne peut être repassé qu'avec un autre compte.</span>
+            {prevPassed
+              ? <>Votre dernier score : <strong style={{ color: "#34d399" }}>{prevPct}%</strong> — Vous avez validé ce niveau.<br />Vous pouvez repasser le quiz pour améliorer votre score.</>
+              : <>Votre dernier score : <strong style={{ color: "#f87171" }}>{prevPct}%</strong> — Un score ≥ 70% est requis pour débloquer le niveau suivant.<br />Révisez le contenu et repassez le quiz.</>
+            }
           </div>
           {initialScore && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 10, maxWidth: 280, margin: "0 auto 24px" }}>
-              <div style={{ padding: "16px 10px", borderRadius: 10, background: "rgba(52,211,153,.06)", border: "1px solid rgba(52,211,153,.18)", textAlign: "center" }}>
-                <div className="mono" style={{ fontSize: 24, color: "#34d399", marginBottom: 5, fontWeight: 500 }}>{initialScore.pct ?? 0}%</div>
-                <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Score obtenu</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, maxWidth: 360, margin: "0 auto 28px" }}>
+              <div style={{ padding: "14px 10px", borderRadius: 10, background: prevPassed ? "rgba(52,211,153,.06)" : "rgba(248,113,113,.06)", border: `1px solid ${prevPassed ? "rgba(52,211,153,.2)" : "rgba(248,113,113,.2)"}`, textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 22, color: prevPassed ? "#34d399" : "#f87171", marginBottom: 4, fontWeight: 600 }}>{prevPct}%</div>
+                <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Dernier score</div>
               </div>
-              <div style={{ padding: "16px 10px", borderRadius: 10, background: "rgba(34,211,238,.06)", border: "1px solid rgba(34,211,238,.15)", textAlign: "center" }}>
-                <div className="mono" style={{ fontSize: 24, color: "var(--accent)", marginBottom: 5, fontWeight: 500 }}>{initialScore.score ?? 0}</div>
+              <div style={{ padding: "14px 10px", borderRadius: 10, background: "rgba(34,211,238,.05)", border: "1px solid rgba(34,211,238,.15)", textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 22, color: "var(--accent)", marginBottom: 4, fontWeight: 600 }}>{initialScore.score ?? 0}/{total}</div>
                 <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Bonnes rép.</div>
+              </div>
+              <div style={{ padding: "14px 10px", borderRadius: 10, background: "rgba(251,191,36,.05)", border: "1px solid rgba(251,191,36,.15)", textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 22, color: "#fbbf24", marginBottom: 4, fontWeight: 600 }}>70%</div>
+                <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Seuil requis</div>
               </div>
             </div>
           )}
-          <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour au dashboard</button>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+            <button className="btn btn-primary btn-lg" onClick={() => setPhase("quiz")} style={{ minWidth: 220 }}>
+              {Ic.arrow()} Repasser le Quiz Final
+            </button>
+            <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour au dashboard</button>
+          </div>
+          <div style={{ marginTop: 14, fontSize: 11, color: "var(--text3)" }}>
+            ⚠️ Les tentatives sont illimitées — seul le dernier score est conservé
+          </div>
         </div>
       </div>
     );
@@ -752,10 +790,10 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
               {TIMER_SECONDS} secondes par question — le temps écoulé compte comme une mauvaise réponse
             </span>
           </div>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px", borderRadius: 8, background: "rgba(251,191,36,0.07)", border: "1px solid rgba(251,191,36,0.22)", marginBottom: 20 }}>
-            <span style={{ fontSize: 13 }}>⚠️</span>
-            <span style={{ fontSize: 12, color: "#fbbf24", fontWeight: 600 }}>
-              Une seule tentative autorisée — ce quiz ne peut pas être repassé
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px", borderRadius: 8, background: "rgba(52,211,153,0.06)", border: "1px solid rgba(52,211,153,0.2)", marginBottom: 20 }}>
+            <span style={{ fontSize: 13 }}>🔄</span>
+            <span style={{ fontSize: 12, color: "#34d399", fontWeight: 600 }}>
+              Tentatives illimitées — score ≥ 70% requis pour débloquer le niveau suivant
             </span>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 28, textAlign: "left" }}>
@@ -874,11 +912,21 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
               })}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 10 }}>
-            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete(finalScore, finalPct, answers)}>
-              {Ic.trophy("#060810")} Terminer le niveau
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button className="btn btn-primary btn-lg" style={{ flex: 1, minWidth: 180 }} onClick={() => onComplete(finalScore, finalPct, answers, QUESTIONS)}>
+              {Ic.trophy("#060810")} Valider les résultats
             </button>
-            <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
+            {finalPct < 70 && (
+              <button className="btn btn-ghost btn-lg" onClick={() => { setPhase("intro"); setAnswers({}); setQi(0); setTimeLeft(TIMER_SECONDS); }}>
+                🔄 Repasser le quiz
+              </button>
+            )}
+            <button className="btn btn-subtle btn-lg" onClick={onBack} style={{ minWidth: 100 }}>Retour</button>
+          </div>
+          <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: 8, background: finalPct >= 70 ? "rgba(52,211,153,0.06)" : "rgba(248,113,113,0.06)", border: `1px solid ${finalPct >= 70 ? "rgba(52,211,153,0.2)" : "rgba(248,113,113,0.2)"}`, textAlign: "center" }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: finalPct >= 70 ? "#34d399" : "#f87171" }}>
+              {finalPct >= 70 ? `✅ Niveau Débutant validé ! Score : ${finalPct}% — Niveau suivant débloqué` : `❌ Score insuffisant (${finalPct}%) — 70% requis. Vous pouvez repasser le quiz.`}
+            </span>
           </div>
         </div>
       </div>
@@ -1517,6 +1565,19 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
   const [showProfile, setShowProfile] = useState(false);
   const [activeNav, setActiveNav] = useState("dash");
 
+  // ── Recommandations IA (une seule fois par niveau) ────────────
+  const {
+    recommendations: aiRecos,
+    loading: aiLoading,
+    showModal: showRecoModal,
+    triggerRecommendation,
+    consultRecommendation,
+    closeModal: closeRecoModal,
+    reset: resetAI,
+  } = useRecommendationOnce({ userId, role: 'PRO', level: 'DEBUTANT' });
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [pendingContinue, setPendingContinue] = useState(null);
+
   const { enrollInSession, onCoursConsulted, onSessionComplete, onFinalQuizComplete } = useDashboardBDD({ profil: "PROFESSIONNEL", niveau: "DEBUTANT" });
 
   // ── Récupérer le profil complet depuis la BDD ──
@@ -1557,7 +1618,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
         // Restaurer le quiz final via endpoint dédié
         if (res.data?.userId) {
           const uid = res.data.userId;
-          api.get("/api/scores/final-quiz-done", { params: { userId: uid, label: "Quiz Final Niveau" } })
+          api.get("/api/scores/final-quiz-done", { params: { userId: uid, label: "Pro Débutant" } })
             .then(r => {
               if (r.data?.done) {
                 setFinalQuizDone(true);
@@ -1565,7 +1626,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                 api.get("/api/scores", { params: { userId: uid } })
                   .then(r2 => {
                     const scores = Array.isArray(r2.data) ? r2.data : [];
-                    const entry = scores.find(s => s.label?.includes("Quiz Final Niveau"));
+                    const entry = scores.find(s => s.label?.includes("Pro Débutant"));
                     if (entry) setFinalQuizScore({ score: Math.round((entry.score / 100) * 20), pct: Math.round(entry.score) });
                     setBddRestored(true);
                   }).catch(() => setBddRestored(true));
@@ -1634,6 +1695,28 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
 
   const allSessionsDone = TOTAL_SESSIONS > 0 && completedSessions.size === TOTAL_SESSIONS;
 
+  // ── Achievements dynamiques ──────────────────────────────────────────
+  const achieveProgressState = useMemo(() => ({
+    completedSessions, completedCours, coursQuizDone, sessionQuizDone,
+    finalQuizDone, finalQuizScore,
+    allSessionsDone: TOTAL_SESSIONS > 0 && completedSessions.size === TOTAL_SESSIONS,
+    progressionPct: TOTAL_SESSIONS > 0 ? Math.round(completedSessions.size / TOTAL_SESSIONS * 100) : 0,
+    xp: completedSessions.size * 30 + [...coursQuizDone].length * 5 + sessionQuizDone.size * 20 + (finalQuizDone ? 150 : 0),
+    analytics: { quizScores: [], avgScore: 0, successRate: 0 },
+  }), [completedSessions, completedCours, coursQuizDone, sessionQuizDone, finalQuizDone, finalQuizScore, TOTAL_SESSIONS]);
+
+  const { newlyUnlocked: newAchievements, clearNewlyUnlocked } = useAchievements({ niveau: 'DEBUTANT', progressState: achieveProgressState });
+  const [toastAch, setToastAch] = useState(null);
+
+  useEffect(() => {
+    if (newAchievements.length > 0) {
+      setToastAch(newAchievements[0]);
+      clearNewlyUnlocked();
+      const t = setTimeout(() => setToastAch(null), 4000);
+      return () => clearTimeout(t);
+    }
+  }, [newAchievements, clearNewlyUnlocked]);
+
   const notifications = useMemo(() => {
     const all = [
       { id: "n0", icon: "🛡️", title: `Bienvenue${user.prenom ? ", " + user.prenom : ""} sur SafeCyber !`, time: "Maintenant", cond: true },
@@ -1659,17 +1742,43 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
     const sessId = payload?.session?.id || view.sessionId;
     setSessionQuizDone(p => { const n = new Set(p); n.add(sessId); return n; });
     setCompletedSessions(p => { const n = new Set(p); n.add(sessId); return n; });
-    setTimeout(() => go("dash"), 0);
     if (payload?.answers && payload?.session) {
       onSessionComplete({ sessionTitle: payload.session.title, score: payload.score, total: payload.total });
+      // Les recommandations sont générées uniquement après le quiz FINAL du niveau.
     }
-  }, [view.sessionId, go, onSessionComplete]);
-
-  const handleFinalQuizComplete = useCallback(async (score, pct, answersObj) => {
-    setFinalQuizDone(true);
-    setFinalQuizScore({ score, pct });
     setTimeout(() => go("dash"), 0);
-    onFinalQuizComplete?.({ sessionTitle: "Quiz Final — Pro Débutant", score, total: 20 });
+  }, [go, view.sessionId, onSessionComplete]);
+
+  const handleFinalQuizComplete = useCallback(async (score, pct, answersObj, questions) => {
+    setFinalQuizDone(true);
+    setFinalQuizScore({ score, pct, attempts: (finalQuizScore?.attempts ?? 0) + 1 });
+    setTimeout(() => go("dash"), 0);
+
+    // ✅ FIX RACE CONDITION : sauvegarder le score en BDD avec await
+    // AVANT d'appeler completeLevelAndAdvance — sinon le backend ne trouve pas
+    // le score en base et retourne 403 (hasPassed70 retourne false).
+    try {
+      await api.post("/api/scores", {
+        user: { id: userId },
+        score: pct,
+        label: "Quiz Final — Pro Débutant",
+        datePassage: new Date().toISOString().replace("Z", ""),
+      });
+    } catch (e) { console.warn("saveScore final quiz:", e.message); }
+
+    // Sauvegarder les réponses en arrière-plan (fire-and-forget)
+    onFinalQuizComplete?.({
+      sessionTitle: "Quiz Final — Pro Débutant",
+      label: "Quiz Final — Pro Débutant",
+      niveauLabel: "Débutant",
+      questions: questions || [],
+      answersObj: answersObj || {},
+      score: pct, total: 100,
+    });
+
+    // ── Recommandations IA ──────────────────────────────────────────────
+    // Génère une seule fois (même si score < 70%). Si déjà générée → réaffiche.
+    triggerRecommendation();
 
     // ✅ Débloque le niveau Intermédiaire si score >= 70%
     if (pct >= 70) {
@@ -1683,7 +1792,7 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
         await ProProgressionService.completeLevelAndAdvance("DEBUTANT");
       } catch (e) { console.warn("completeLevelAndAdvance DEBUTANT:", e.message); }
     }
-  }, [go, onFinalQuizComplete]);
+  }, [go, onFinalQuizComplete, triggerRecommendation, userId]);
 
   const markCours = useCallback(id => setCompletedCours(p => { const n = new Set(p); n.add(id); return n; }), []);
   const markCoursQuiz = useCallback(id => setCoursQuizDone(p => { const n = new Set(p); n.add(id); return n; }), []);
@@ -1717,6 +1826,31 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
       <style>{S}</style>
       {showProfile && <ProfileModal user={user} userId={userId} onSave={u => { saveUser(u); setShowProfile(false); }} onClose={() => setShowProfile(false)} />}
 
+      {/* ── Modal Recommandations IA ── */}
+      {(showRecoModal || aiLoading) && (
+        <AIRecommendationsModal
+          recommendations={aiRecos}
+          loading={aiLoading}
+          profil="PRO"
+          onClose={() => { closeRecoModal(); resetAI(); setPendingContinue(null); }}
+          onContinue={() => {
+            closeRecoModal();
+            resetAI();
+            if (pendingContinue) { pendingContinue(); setPendingContinue(null); }
+          }}
+        />
+      )}
+
+      {/* ── Modal Historique Recommandations ── */}
+      {showHistoryModal && (
+        <RecommendationsHistoryModal
+          userId={userId}
+          profil="PRO"
+          niveau="DEBUTANT"
+          onClose={() => setShowHistoryModal(false)}
+        />
+      )}
+
       <div className="app">
         <nav className="sidebar">
           <div style={{ padding: "18px 16px", borderBottom: "1px solid var(--border)" }}>
@@ -1732,19 +1866,19 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
           <div style={{ flex: 1, overflowY: "auto", padding: "6px 0" }}>
             <div className="nav-section-label">Général</div>
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-              <div key={id} className={`nav-link ${activeNav === id ? "active" : ""}`} onClick={() => { setActiveNav(id); go("dash"); }}>
+              <div key={id} className={`nav-link ${activeNav === id ? "active" : ""}`} onClick={() => { setActiveNav(id); if (view.s !== "dash") go("dash"); }}>
                 {Icon(activeNav === id ? "var(--accent)" : "currentColor")} {label}
               </div>
             ))}
 
             {allSessionsDone && (
               <div className={`nav-link ${view.s === "finalquiz" ? "active" : ""}`}
-                style={{ background: finalQuizDone ? "rgba(52,211,153,0.08)" : "rgba(251,191,36,0.08)", borderLeft: `3px solid ${finalQuizDone ? "#34d399" : "#fbbf24"}`, marginLeft: 8, paddingLeft: 11 }}
+                style={{ background: finalQuizDone ? ((finalQuizScore?.pct ?? 0) >= 70 ? "rgba(52,211,153,0.08)" : "rgba(248,113,113,0.08)") : "rgba(251,191,36,0.08)", borderLeft: `3px solid ${finalQuizDone ? ((finalQuizScore?.pct ?? 0) >= 70 ? "#34d399" : "#f87171") : "#fbbf24"}`, marginLeft: 8, paddingLeft: 11 }}
                 onClick={() => go("finalquiz")}>
                 <span style={{ fontSize: 14 }}>🏆</span>
-                <span style={{ fontSize: 12.5, color: finalQuizDone ? "#34d399" : "#fbbf24", fontWeight: 600 }}>Quiz Final de Niveau</span>
+                <span style={{ fontSize: 12.5, color: finalQuizDone ? ((finalQuizScore?.pct ?? 0) >= 70 ? "#34d399" : "#f87171") : "#fbbf24", fontWeight: 600 }}>Quiz Final de Niveau</span>
                 {finalQuizDone
-                  ? <span className="mono" style={{ marginLeft: "auto", fontSize: 10, color: "#34d399" }}>{finalQuizScore?.pct}%</span>
+                  ? <span className="mono" style={{ marginLeft: "auto", fontSize: 10, color: (finalQuizScore?.pct ?? 0) >= 70 ? "#34d399" : "#f87171" }}>{finalQuizScore?.pct}% {(finalQuizScore?.pct ?? 0) >= 70 ? "✓" : "✗"}</span>
                   : <span style={{ marginLeft: "auto", width: 7, height: 7, borderRadius: "50%", background: "#fbbf24", boxShadow: "0 0 6px rgba(251,191,36,0.6)" }} />
                 }
               </div>
@@ -1807,9 +1941,10 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
               { label: "Expert", emoji: "🔥", route: "/DashboardProExpert", color: "#f87171" },
             ].map(({ label, emoji, route, color }) => {
               const isCur = !route;
+              const quizPassed = finalQuizDone && (finalQuizScore?.pct ?? 0) >= 70;
               const isLocked =
-                label === "Intermédiaire" ? !finalQuizDone :
-                label === "Expert" ? !(allSessionsDone && finalQuizDone) : false;
+                label === "Intermédiaire" ? !quizPassed :
+                label === "Expert" ? !(allSessionsDone && quizPassed) : false;
               return (
                 <div key={label}
                   onClick={() => {
@@ -1853,7 +1988,12 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
               {view.s !== "dash" && <button className="btn btn-subtle btn-xs" style={{ marginRight: 4 }} onClick={() => go("dash")}>{Ic.back()}</button>}
               <div>
                 <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text)" }}>
-                  {view.s === "dash" && "Tableau de bord — Niveau Débutant"}
+                  {view.s === "dash" && activeNav === "dash" && "Tableau de bord — Niveau Débutant"}
+                  {view.s === "dash" && activeNav === "sessions" && "Sessions de formation"}
+                  {view.s === "dash" && activeNav === "modules" && "Modules — À compléter"}
+                  {view.s === "dash" && activeNav === "achievements" && "Achievements & Badges"}
+                  {view.s === "dash" && activeNav === "analytiques" && "Analytiques & Statistiques"}
+                  {view.s === "dash" && !["dash","sessions","modules","achievements","analytiques"].includes(activeNav) && "Tableau de bord — Niveau Débutant"}
                   {view.s === "session" && currentS?.title}
                   {view.s === "sessquiz" && `📋 Quiz de session — ${currentS?.title}`}
                   {view.s === "finalquiz" && "🏆 Quiz Final de Niveau — Débutant"}
@@ -1875,9 +2015,50 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
 
           <main className="page">
 
-            {view.s === "dash" && (
-              <>
-                <div className="au" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginBottom: 22 }}>
+            {/* ── Sections de navigation (Sessions, Modules, Achievements, Analytiques) ── */}
+            {view.s === "dash" && activeNav === "sessions" && (
+              <SessionsView
+                parcours={parcours}
+                completedSessions={completedSessions}
+                sessionQuizDone={sessionQuizDone}
+                isSessionUnlocked={isSessionUnlocked}
+                onGoToSession={(pIdx, sessId) => go("session", pIdx, sessId)}
+              />
+            )}
+            {view.s === "dash" && activeNav === "modules" && (
+              <ModulesView
+                parcours={parcours}
+                completedSessions={completedSessions}
+                completedCours={completedCours}
+                coursQuizDone={coursQuizDone}
+                isSessionUnlocked={isSessionUnlocked}
+                onGoToSession={(pIdx, sessId) => go("session", pIdx, sessId)}
+              />
+            )}
+            {view.s === "dash" && activeNav === "analytiques" && (
+              <AnalyticsView
+                analytics={{ quizScores: [], successRate: 0, avgScore: 0, studyTime: completedCours.size * 5, lastActivity: null }}
+                progressionPct={pct}
+                completedSessions={completedSessions}
+                completedCours={completedCours}
+                sessionQuizDone={sessionQuizDone}
+                coursQuizDone={coursQuizDone}
+                finalQuizDone={finalQuizDone}
+                finalQuizScore={finalQuizScore}
+                TOTAL_SESSIONS={TOTAL_SESSIONS}
+                TOTAL_COURS={TOTAL_COURS}
+                xp={xp}
+                mastery={{ label: pct >= 90 ? "Expert" : pct >= 60 ? "Avancé" : pct >= 30 ? "Intermédiaire" : "Débutant", color: pct >= 90 ? "#34d399" : pct >= 60 ? "#22d3ee" : pct >= 30 ? "#a78bfa" : "#f87171", emoji: pct >= 90 ? "🌟" : pct >= 60 ? "⚡" : pct >= 30 ? "📈" : "🌱" }}
+                accent="var(--accent)"
+              />
+            )}
+            {view.s === "dash" && activeNav === "achievements" && (
+              <AchievementsView niveau="DEBUTANT" progressState={achieveProgressState} />
+            )}
+
+            {/* ── Dashboard principal (Tableau de bord) ── */}
+            {view.s === "dash" && !["sessions","modules","analytiques","achievements"].includes(activeNav) && (
+              <><div className="au" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginBottom: 22 }}>
                   {[
                     { l: "Sessions complétées", v: completedSessions.size, sub: `/ ${TOTAL_SESSIONS}`, c: "var(--accent)", d: "d1" },
                     { l: "Progression", v: `${pct}%`, sub: "du parcours", c: "var(--accent2)", d: "d2" },
@@ -1942,18 +2123,34 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                   </div>
                 )}
 
-                {allSessionsDone && (
-                  <div className="card au d3" style={{ padding: "20px 24px", marginBottom: 18, borderColor: finalQuizDone ? "rgba(52,211,153,.25)" : "rgba(251,191,36,.28)", background: finalQuizDone ? "rgba(52,211,153,.03)" : "rgba(251,191,36,.04)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                {allSessionsDone && (() => {
+                  const quizPassed = finalQuizDone && (finalQuizScore?.pct ?? 0) >= 70;
+                  const quizFailed = finalQuizDone && (finalQuizScore?.pct ?? 0) < 70;
+                  const borderColor = quizPassed ? "rgba(52,211,153,.25)" : quizFailed ? "rgba(248,113,113,.28)" : "rgba(251,191,36,.28)";
+                  const bgColor = quizPassed ? "rgba(52,211,153,.03)" : quizFailed ? "rgba(248,113,113,.04)" : "rgba(251,191,36,.04)";
+                  const iconBg = quizPassed ? "rgba(52,211,153,.12)" : quizFailed ? "rgba(248,113,113,.12)" : "rgba(251,191,36,.12)";
+                  const iconBorder = quizPassed ? "rgba(52,211,153,.3)" : quizFailed ? "rgba(248,113,113,.3)" : "rgba(251,191,36,.3)";
+                  const titleColor = quizPassed ? "#34d399" : quizFailed ? "#f87171" : "#fbbf24";
+                  return (
+                  <div className="card au d3" style={{ padding: "20px 24px", marginBottom: 18, borderColor, background: bgColor, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                      <div style={{ width: 48, height: 48, borderRadius: 12, background: finalQuizDone ? "rgba(52,211,153,.12)" : "rgba(251,191,36,.12)", border: `1px solid ${finalQuizDone ? "rgba(52,211,153,.3)" : "rgba(251,191,36,.3)"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>
-                        {finalQuizDone ? "✅" : "🏆"}
+                      <div style={{ width: 48, height: 48, borderRadius: 12, background: iconBg, border: `1px solid ${iconBorder}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, flexShrink: 0 }}>
+                        {quizPassed ? "✅" : quizFailed ? "❌" : "🏆"}
                       </div>
                       <div>
-                        <div style={{ fontSize: 14, fontWeight: 700, color: finalQuizDone ? "#34d399" : "#fbbf24", marginBottom: 3 }}>
-                          {finalQuizDone ? `Quiz Final de Niveau complété — ${finalQuizScore?.pct}%` : "Quiz Final de Niveau disponible !"}
+                        <div style={{ fontSize: 14, fontWeight: 700, color: titleColor, marginBottom: 3 }}>
+                          {quizPassed
+                            ? `Quiz Final complété ✓ — Score : ${finalQuizScore?.pct}% — Niveau suivant débloqué !`
+                            : quizFailed
+                            ? `Quiz Final complété — Score : ${finalQuizScore?.pct}% — Score insuffisant (< 70%)`
+                            : "Quiz Final de Niveau disponible !"}
                         </div>
                         <div style={{ fontSize: 12, color: "var(--text3)" }}>
-                          {finalQuizDone ? "Niveau Débutant validé — Passez au niveau Intermédiaire" : "Toutes les sessions sont complétées — Testez l'ensemble de vos connaissances"}
+                          {quizPassed
+                            ? "Excellent ! Vous pouvez accéder au niveau Intermédiaire"
+                            : quizFailed
+                            ? "Un score ≥ 70% est requis pour débloquer le niveau Intermédiaire. Révisez le contenu et repassez le quiz."
+                            : "Toutes les sessions sont complétées — Testez l'ensemble de vos connaissances"}
                         </div>
                       </div>
                     </div>
@@ -1961,12 +2158,27 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                       ? <button className="btn btn-lg" style={{ background: "#fbbf24", color: "#060810", fontWeight: 700 }} onClick={() => go("finalquiz")}>
                           {Ic.trophy("#060810")} Commencer le Quiz Final
                         </button>
-                      : <button className="btn btn-primary btn-sm" onClick={() => { if (onNavigate) onNavigate("/DashboardProIntermediare"); else navigate("/DashboardProIntermediare"); }}>
-                          Niveau Intermédiaire {Ic.arrow()}
-                        </button>
+                      : quizPassed
+                      ? <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                          <button className="btn btn-primary btn-sm" onClick={() => { if (onNavigate) onNavigate("/DashboardProIntermediare"); else navigate("/DashboardProIntermediare"); }}>
+                            Niveau Intermédiaire {Ic.arrow()}
+                          </button>
+                          <button className="btn btn-sm" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.35)", color: "#a5b4fc" }} onClick={() => consultRecommendation()}>
+                            📋 Consulter recommandation
+                          </button>
+                        </div>
+                      : <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                          <button className="btn btn-sm" style={{ background: "rgba(248,113,113,.12)", border: "1px solid rgba(248,113,113,.3)", color: "#f87171", fontWeight: 700 }} onClick={() => go("finalquiz")}>
+                            🔄 Repasser le Quiz Final
+                          </button>
+                          <button className="btn btn-sm" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.35)", color: "#a5b4fc" }} onClick={() => consultRecommendation()}>
+                            📋 Consulter recommandation
+                          </button>
+                        </div>
                     }
                   </div>
-                )}
+                  );
+                })()}
 
                 <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--text3)", marginBottom: 12 }}>Sessions de formation</div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 12 }}>
@@ -2036,27 +2248,49 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
                   )}
                 </div>
 
-                {allSessionsDone && finalQuizDone && (
-                  <div className="card as" style={{ padding: "28px 32px", marginTop: 18, borderColor: "rgba(52,211,153,.2)", background: "rgba(52,211,153,.03)" }}>
+                {allSessionsDone && finalQuizDone && (() => {
+                  const quizPassed = (finalQuizScore?.pct ?? 0) >= 70;
+                  return (
+                  <div className="card as" style={{ padding: "28px 32px", marginTop: 18, borderColor: quizPassed ? "rgba(52,211,153,.2)" : "rgba(248,113,113,.2)", background: quizPassed ? "rgba(52,211,153,.03)" : "rgba(248,113,113,.03)" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
-                          <div style={{ fontSize: 28 }}>✅</div>
-                          <div className="serif" style={{ fontSize: 24, color: "var(--text)", fontStyle: "italic" }}>Parcours Débutant accompli</div>
+                          <div style={{ fontSize: 28 }}>{quizPassed ? "✅" : "❌"}</div>
+                          <div className="serif" style={{ fontSize: 24, color: "var(--text)", fontStyle: "italic" }}>
+                            {quizPassed ? "Parcours Débutant accompli" : "Quiz Final — Score insuffisant"}
+                          </div>
                         </div>
-                        <p style={{ fontSize: 13, color: "var(--text3)" }}>Toutes sessions + Quiz de session + Quiz Final validés · {xp} XP accumulés · Score final {finalQuizScore?.pct}%</p>
+                        <p style={{ fontSize: 13, color: "var(--text3)" }}>
+                          {quizPassed
+                            ? `Toutes sessions + Quiz Final validés · ${xp} XP accumulés · Score final ${finalQuizScore?.pct}% ✓`
+                            : `Score obtenu : ${finalQuizScore?.pct}% — Un score ≥ 70% est requis pour accéder au niveau Intermédiaire. Révisez le contenu pour progresser.`}
+                        </p>
                       </div>
                       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: "rgba(52,211,153,.08)", border: "1px solid rgba(52,211,153,.2)", fontSize: 13, fontWeight: 600, color: "#34d399" }}>
-                          {Ic.trophy("#34d399")} Niveau Intermédiaire débloqué
-                        </div>
-                        <button className="btn btn-primary btn-sm" onClick={() => { if (onNavigate) onNavigate("/DashboardProIntermediare"); else navigate("/DashboardProIntermediare"); }}>
-                          Passer au niveau Intermédiaire {Ic.arrow()}
-                        </button>
+                        {quizPassed ? (
+                          <>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: "rgba(52,211,153,.08)", border: "1px solid rgba(52,211,153,.2)", fontSize: 13, fontWeight: 600, color: "#34d399" }}>
+                              {Ic.trophy("#34d399")} Niveau Intermédiaire débloqué
+                            </div>
+                            <button className="btn btn-primary btn-sm" onClick={() => { if (onNavigate) onNavigate("/DashboardProIntermediare"); else navigate("/DashboardProIntermediare"); }}>
+                              Passer au niveau Intermédiaire {Ic.arrow()}
+                            </button>
+                          </>
+                        ) : (
+                          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                            <button className="btn btn-sm" style={{ background: "rgba(248,113,113,.12)", border: "1px solid rgba(248,113,113,.3)", color: "#f87171", fontWeight: 700 }} onClick={() => go("finalquiz")}>
+                              🔄 Repasser le Quiz Final
+                            </button>
+                            <div style={{ padding: "8px 14px", borderRadius: 8, background: "rgba(248,113,113,.06)", border: "1px solid rgba(248,113,113,.15)", fontSize: 12, color: "#f87171" }}>
+                              🔒 Score 70% requis — Intermédiaire verrouillé
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </>
             )}
 
@@ -2119,9 +2353,3541 @@ export default function DashboardProDebutant({ onNavigateToPro, onNavigate, init
           </main>
         </div>
       </div>
+      {/* Achievement Toast */}
+      {toastAch && <AchievementToast achievement={toastAch} onClose={() => setToastAch(null)} />}
+
+      {/* CyberBot — Assistant Cybersécurité */}
+      <ChatbotButton accentColor="#6366f1" position={{ bottom: 24, right: 24 }} />
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

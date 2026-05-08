@@ -55,23 +55,25 @@ public class SecurityConfig {
 
             // Authorization rules
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/admin/**").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/auth/**").permitAll()
                 .requestMatchers("/oauth2/**").permitAll()
-                // public page used by frontend to display forbidden message
                 .requestMatchers("/unauthorized").permitAll()
-                // only professionals may call professional-specific APIs
+                // ✅ Chatbot rules AVANT la règle générique /api/**
+                .requestMatchers("/api/chatbot/health").permitAll()
+                .requestMatchers("/api/chatbot/message").authenticated()
+                .requestMatchers("/api/chatbot/rag/**").hasRole("ADMIN")
+                // Admin
+                .requestMatchers("/api/admin/**").permitAll()
+                // Role-specific APIs
                 .requestMatchers("/api/professional/**").hasRole("PROFESSIONNEL")
-                // only children may access enfant-specific APIs
                 .requestMatchers("/api/enfant/**").hasRole("ENFANT")
-                // ✅ FIX: Les endpoints pro/progression nécessitent une auth (avant le permitAll sessions)
+                // Sessions & cours
                 .requestMatchers("/api/sessions/pro/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/sessions/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/cours/**").permitAll()
-                // any other /api path simply requires authentication
+                // Toutes les autres routes /api/** nécessitent une auth
                 .requestMatchers("/api/**").authenticated()
-                /*.requestMatchers("/api/questions/**").permitAll()*/
                 .anyRequest().permitAll()
             )
 

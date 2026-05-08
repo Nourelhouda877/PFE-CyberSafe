@@ -1,5 +1,7 @@
 package com.example.demo.entity;
 
+import java.time.LocalDateTime;
+
 import com.example.demo.enums.RecommandationType;
 
 import jakarta.persistence.Column;
@@ -12,95 +14,170 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
+/**
+ * Entity Recommandation — TABLE EXISTANTE, colonnes LLM ajoutées.
+ * Pas de nouvelle table créée.
+ *
+ * Clé d'unicité métier : (user, niveau, quiz_attempt)
+ * → UPDATE si ligne existe, INSERT sinon.
+ */
 @Entity
-@Table(name = "recommandations")
+@Table(
+    name = "recommandations",
+    uniqueConstraints = {
+        @UniqueConstraint(
+            name = "ux_recommandation_user_niveau_attempt",
+            columnNames = {"user_id", "niveau", "quiz_attempt"}
+        )
+    }
+)
 public class Recommandation {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // ── Champs existants (inchangés) ──────────────────────────────
     @Column(columnDefinition = "TEXT")
-    private String content; // texte de la recommandation
+    private String content;
 
     @Enumerated(EnumType.STRING)
     private RecommandationType type;
 
-    // Relation avec Score : plusieurs recommandations peuvent être liées à un score
     @ManyToOne
     @JoinColumn(name = "score_id")
     private Score score;
 
-    // Relation avec UserAnswer : plusieurs recommandations peuvent être générées par une réponse
     @ManyToOne
     @JoinColumn(name = "user_answer_id")
     private UserAnswer userAnswer;
 
-    // Relation avec User : chaque recommandation peut aussi être liée directement à un utilisateur
     @ManyToOne
     @JoinColumn(name = "user_id")
     private User user;
 
-    // ======= Constructors =======
+    // ── Nouveaux champs LLM ───────────────────────────────────────
+
+    /** DEBUTANT / INTERMEDIAIRE / EXPERT */
+    @Column(name = "niveau", length = 30)
+    private String niveau;
+
+    /** Numéro de tentative du quiz final pour ce niveau (défaut = 1) */
+    @Column(name = "quiz_attempt")
+    private Integer quizAttempt = 1;
+
+    /** Analyse globale générée par le LLM */
+    @Column(name = "global_analysis", columnDefinition = "TEXT")
+    private String globalAnalysis;
+
+    /** Points faibles — JSON sérialisé : ["point1","point2"] */
+    @Column(name = "weak_points", columnDefinition = "TEXT")
+    private String weakPoints;
+
+    /** Corrections — JSON sérialisé : [{question,error,explanation,tip}] */
+    @Column(name = "corrections", columnDefinition = "TEXT")
+    private String corrections;
+
+    /** Conseils d'amélioration — JSON sérialisé : ["conseil1"] */
+    @Column(name = "improvements", columnDefinition = "TEXT")
+    private String improvements;
+
+    /** Ressources — JSON sérialisé : [{title,type,url,description,emoji}] */
+    @Column(name = "resources", columnDefinition = "TEXT")
+    private String resources;
+
+    /** Explication des ressources proposées par l'IA */
+    @Column(name = "resources_explanation", columnDefinition = "TEXT")
+    private String resourcesExplanation;
+
+    /** Message d'encouragement */
+    @Column(name = "encouragement", columnDefinition = "TEXT")
+    private String encouragement;
+
+    /** Score obtenu (nb bonnes réponses) */
+    @Column(name = "score_value")
+    private Integer scoreValue;
+
+    /** Total de questions du quiz */
+    @Column(name = "score_total")
+    private Integer scoreTotal;
+
+    /** true si toutes les réponses étaient correctes */
+    @Column(name = "is_perfect")
+    private Boolean isPerfect = false;
+
+    /** Date de génération */
+    @Column(name = "generated_at")
+    private LocalDateTime generatedAt;
+
+    /** true = généré par LLM, false = fallback générique */
+    @Column(name = "generated_by_llm")
+    private Boolean generatedByLlm = false;
+
+    // ── Constructors ──────────────────────────────────────────────
     public Recommandation() {}
 
-    public Recommandation(Long id, String content, RecommandationType type,
-                          Score score, UserAnswer userAnswer, User user) {
-        this.id = id;
-        this.content = content;
-        this.type = type;
-        this.score = score;
-        this.userAnswer = userAnswer;
-        this.user = user;
-    }
+    // ── Getters & Setters (existants) ─────────────────────────────
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    // ======= Getters & Setters =======
-    public Long getId() {
-        return id;
-    }
+    public String getContent() { return content; }
+    public void setContent(String content) { this.content = content; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    public RecommandationType getType() { return type; }
+    public void setType(RecommandationType type) { this.type = type; }
 
-    public String getContent() {
-        return content;
-    }
+    public Score getScore() { return score; }
+    public void setScore(Score score) { this.score = score; }
 
-    public void setContent(String content) {
-        this.content = content;
-    }
+    public UserAnswer getUserAnswer() { return userAnswer; }
+    public void setUserAnswer(UserAnswer userAnswer) { this.userAnswer = userAnswer; }
 
-    public RecommandationType getType() {
-        return type;
-    }
+    public User getUser() { return user; }
+    public void setUser(User user) { this.user = user; }
 
-    public void setType(RecommandationType type) {
-        this.type = type;
-    }
+    // ── Getters & Setters (nouveaux) ──────────────────────────────
+    public String getNiveau() { return niveau; }
+    public void setNiveau(String niveau) { this.niveau = niveau; }
 
-    public Score getScore() {
-        return score;
-    }
+    public Integer getQuizAttempt() { return quizAttempt; }
+    public void setQuizAttempt(Integer quizAttempt) { this.quizAttempt = quizAttempt; }
 
-    public void setScore(Score score) {
-        this.score = score;
-    }
+    public String getGlobalAnalysis() { return globalAnalysis; }
+    public void setGlobalAnalysis(String globalAnalysis) { this.globalAnalysis = globalAnalysis; }
 
-    public UserAnswer getUserAnswer() {
-        return userAnswer;
-    }
+    public String getWeakPoints() { return weakPoints; }
+    public void setWeakPoints(String weakPoints) { this.weakPoints = weakPoints; }
 
-    public void setUserAnswer(UserAnswer userAnswer) {
-        this.userAnswer = userAnswer;
-    }
+    public String getCorrections() { return corrections; }
+    public void setCorrections(String corrections) { this.corrections = corrections; }
 
-    public User getUser() {
-        return user;
-    }
+    public String getImprovements() { return improvements; }
+    public void setImprovements(String improvements) { this.improvements = improvements; }
 
-    public void setUser(User user) {
-        this.user = user;
-    }
+    public String getResources() { return resources; }
+    public void setResources(String resources) { this.resources = resources; }
+
+    public String getResourcesExplanation() { return resourcesExplanation; }
+    public void setResourcesExplanation(String resourcesExplanation) { this.resourcesExplanation = resourcesExplanation; }
+
+    public String getEncouragement() { return encouragement; }
+    public void setEncouragement(String encouragement) { this.encouragement = encouragement; }
+
+    public Integer getScoreValue() { return scoreValue; }
+    public void setScoreValue(Integer scoreValue) { this.scoreValue = scoreValue; }
+
+    public Integer getScoreTotal() { return scoreTotal; }
+    public void setScoreTotal(Integer scoreTotal) { this.scoreTotal = scoreTotal; }
+
+    public Boolean getIsPerfect() { return isPerfect; }
+    public void setIsPerfect(Boolean isPerfect) { this.isPerfect = isPerfect; }
+
+    public LocalDateTime getGeneratedAt() { return generatedAt; }
+    public void setGeneratedAt(LocalDateTime generatedAt) { this.generatedAt = generatedAt; }
+
+    public Boolean getGeneratedByLlm() { return generatedByLlm; }
+    public void setGeneratedByLlm(Boolean generatedByLlm) { this.generatedByLlm = generatedByLlm; }
 }

@@ -4,12 +4,35 @@ import api from "../api/axios";
 import useDashboardBDD from "../hooks/useDashboardBDD";
 import AuthService from "../services/AuthService";
 import { fetchUserProfile, updateUserProfile } from "../services/LevelService";
+import AIRecommendationsModal from '../components/AIRecommendationsModal';
+import RecommendationsHistoryModal from '../components/RecommendationsHistoryModal';
+import useRecommendationOnce from '../hooks/useRecommendationOnce';
+import ChatbotButton from '../components/CyberBot/chatbotButton';
+
+// Convertit les réponses du format Pro (index d'option) en QuestionResult pour l'IA
+function buildProQuestionResults(answersObj, questions) {
+  if (!answersObj || !questions || questions.length === 0) return [];
+  return questions.map((q, i) => {
+    const selectedIdx = answersObj[i];
+    const isTimeout = selectedIdx === -1 || selectedIdx === undefined;
+    const isCorrect = !isTimeout && selectedIdx === q.a;
+    return {
+      questionText:  q.q || '',
+      userAnswer:    (!isTimeout && selectedIdx >= 0) ? (q.opts[selectedIdx] || '') : '(pas de réponse - timeout)',
+      correctAnswer: q.opts[q.a] || '',
+      isCorrect,
+      competenceTag: q.competenceTag || null,
+    };
+  }).filter(q => q.questionText);
+}
 
 
 // src/pages/DashboardProExpert.jsx
 // Dashboard Professionnel — Niveau Expert
 
 import ProDashboardCore from '../components/ProDashboard/ProDashboardCore';
+import { SessionsView, ModulesView, AnalyticsView, AchievementsView, AchievementToast } from '../components/ProDashboard/DashboardSections';
+import { useAchievements } from '../hooks/useAchievements';
 
 const CONFIG = {
   niveau: 'EXPERT',
@@ -633,18 +656,13 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
           return acc + (ans !== undefined && ans !== -1 && ans === q.a ? 1 : 0);
         }, 0) / total * 100
       ) : 0;
-      // ✅ Anti-doublon : enregistrer seulement si pas déjà fait
-      const chk = await api.get("/api/scores/final-quiz-done", {
-        params: { userId, label: "Quiz Final Niveau Expert" }
-      }).catch(() => ({ data: { done: false } }));
-      if (!chk.data?.done) {
-        await api.post("/api/scores", {
-          user: { id: userId },
-          score: finalPct,
-          label: "Quiz Final Niveau Expert — Professionnel",
-          datePassage: new Date().toISOString(),
-        }).catch(() => {});
-      }
+      // Enregistrer le score (tentatives illimitées — dernier score conservé)
+      await api.post("/api/scores", {
+        user: { id: userId },
+        score: finalPct,
+        label: "Quiz Final Niveau Expert — Professionnel",
+        datePassage: new Date().toISOString(),
+      }).catch(() => {});
     } catch {}
   }, [userId, QUESTIONS, total]);
 
@@ -694,32 +712,51 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
 
   /* ── INTRO ── */
   if (phase === "intro") {
-    if (finalQuizDone) return (
-      <div className="as" style={{ maxWidth: 580, margin: "0 auto" }}>
-        <div className="card" style={{ padding: "40px 36px", borderColor: "rgba(52,211,153,0.25)", background: "rgba(52,211,153,0.02)", textAlign: "center" }}>
-          <div style={{ width: 72, height: 72, borderRadius: "50%", background: "rgba(52,211,153,0.1)", border: "1px solid rgba(52,211,153,0.28)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 18px", fontSize: 32 }}>🔒</div>
-          <div className="serif" style={{ fontSize: 22, color: "#34d399", marginBottom: 8, fontStyle: "italic" }}>Quiz Final déjà complété</div>
-          <div style={{ fontSize: 13, color: "var(--text3)", lineHeight: 1.75, marginBottom: 22 }}>
-            Vous avez déjà passé ce quiz final.<br />
-            Vos réponses ont été enregistrées et alimentent le système de recommandations.<br />
-            <span style={{ color: "var(--text2)", fontWeight: 500 }}>Ce quiz ne peut être repassé qu'avec un autre compte.</span>
-          </div>
-          {initialScore && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 10, maxWidth: 280, margin: "0 auto 24px" }}>
-              <div style={{ padding: "16px 10px", borderRadius: 10, background: "rgba(52,211,153,.06)", border: "1px solid rgba(52,211,153,.18)", textAlign: "center" }}>
-                <div className="mono" style={{ fontSize: 24, color: "#34d399", marginBottom: 5, fontWeight: 500 }}>{initialScore.pct ?? 0}%</div>
-                <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Score obtenu</div>
-              </div>
-              <div style={{ padding: "16px 10px", borderRadius: 10, background: "rgba(248,113,113,.06)", border: "1px solid rgba(248,113,113,.15)", textAlign: "center" }}>
-                <div className="mono" style={{ fontSize: 24, color: "var(--accent)", marginBottom: 5, fontWeight: 500 }}>{initialScore.score ?? 0}</div>
-                <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Bonnes rép.</div>
-              </div>
+    if (finalQuizDone) {
+      const prevPct = initialScore?.pct ?? 0;
+      const prevPassed = prevPct >= 70;
+      return (
+        <div className="as" style={{ maxWidth: 620, margin: "0 auto" }}>
+          <div className="card" style={{ padding: "36px 32px", textAlign: "center", borderColor: prevPassed ? "rgba(52,211,153,0.25)" : "rgba(248,113,113,0.25)", background: prevPassed ? "rgba(52,211,153,0.02)" : "rgba(248,113,113,0.02)" }}>
+            <div style={{ fontSize: 52, marginBottom: 14 }}>{prevPassed ? "✅" : "🔄"}</div>
+            <div className="serif" style={{ fontSize: 22, color: prevPassed ? "#34d399" : "#f87171", marginBottom: 8, fontStyle: "italic" }}>
+              {prevPassed ? "Niveau Expert validé !" : "Score insuffisant — Réessayez"}
             </div>
-          )}
-          <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour au dashboard</button>
+            <div style={{ fontSize: 13, color: "var(--text3)", lineHeight: 1.75, marginBottom: 22 }}>
+              {prevPassed
+                ? <>Dernier score : <strong style={{ color: "#34d399" }}>{prevPct}%</strong> — Niveau validé. Vous pouvez repasser pour améliorer.</>
+                : <>Dernier score : <strong style={{ color: "#f87171" }}>{prevPct}%</strong> — Un score ≥ 70% est requis. Révisez et repassez.</>
+              }
+            </div>
+            {initialScore && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, maxWidth: 360, margin: "0 auto 28px" }}>
+                <div style={{ padding: "14px 10px", borderRadius: 10, background: prevPassed ? "rgba(52,211,153,.06)" : "rgba(248,113,113,.06)", border: `1px solid ${prevPassed ? "rgba(52,211,153,.2)" : "rgba(248,113,113,.2)"}`, textAlign: "center" }}>
+                  <div className="mono" style={{ fontSize: 22, color: prevPassed ? "#34d399" : "#f87171", marginBottom: 4, fontWeight: 600 }}>{prevPct}%</div>
+                  <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Dernier score</div>
+                </div>
+                <div style={{ padding: "14px 10px", borderRadius: 10, background: "rgba(248,113,113,.05)", border: "1px solid rgba(248,113,113,.15)", textAlign: "center" }}>
+                  <div className="mono" style={{ fontSize: 22, color: "var(--accent)", marginBottom: 4, fontWeight: 600 }}>{initialScore.score ?? 0}</div>
+                  <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Bonnes rép.</div>
+                </div>
+                <div style={{ padding: "14px 10px", borderRadius: 10, background: "rgba(251,191,36,.05)", border: "1px solid rgba(251,191,36,.15)", textAlign: "center" }}>
+                  <div className="mono" style={{ fontSize: 22, color: "#fbbf24", marginBottom: 4, fontWeight: 600 }}>70%</div>
+                  <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>Seuil requis</div>
+                </div>
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+              <button className="btn btn-primary btn-lg" onClick={() => setPhase("quiz")} style={{ minWidth: 220 }}>
+                🔄 Repasser le Quiz Final
+              </button>
+              <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour au dashboard</button>
+            </div>
+            <div style={{ marginTop: 14, fontSize: 11, color: "var(--text3)" }}>
+              ⚠️ Tentatives illimitées — seul le dernier score est conservé
+            </div>
+          </div>
         </div>
-      </div>
-    );
+      );
+    }
 
     return (
       <div className="as" style={{ maxWidth: 600, margin: "0 auto" }}>
@@ -739,7 +776,7 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
           <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px", borderRadius: 8, background: "rgba(251,191,36,0.07)", border: "1px solid rgba(251,191,36,0.22)", marginBottom: 20 }}>
             <span style={{ fontSize: 13 }}>⚠️</span>
             <span style={{ fontSize: 12, color: "#fbbf24", fontWeight: 600 }}>
-              Une seule tentative autorisée — ce quiz ne peut pas être repassé
+              Tentatives illimitées — score ≥ 70% requis pour valider le niveau Expert
             </span>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 28, textAlign: "left" }}>
@@ -862,11 +899,21 @@ function FinalLevelQuizView({ parcours, userId, finalQuizDone, finalQuizScore: i
               })}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 10 }}>
-            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete(finalScore, finalPct, cleanAnswers)}>
-              {Ic.trophy("#060810")} Terminer le niveau Expert
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete(finalScore, finalPct, cleanAnswers, QUESTIONS)}>
+              {Ic.trophy("#060810")} Valider les résultats
             </button>
-            <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
+            {finalPct < 70 && (
+              <button className="btn btn-ghost btn-lg" onClick={() => { setPhase("intro"); setAnswers({}); setQi(0); }}>
+                🔄 Repasser le quiz
+              </button>
+            )}
+            <button className="btn btn-subtle btn-lg" onClick={onBack}>Retour</button>
+          </div>
+          <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: 8, background: finalPct >= 70 ? "rgba(52,211,153,0.06)" : "rgba(248,113,113,0.06)", border: `1px solid ${finalPct >= 70 ? "rgba(52,211,153,0.2)" : "rgba(248,113,113,0.2)"}`, textAlign: "center" }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: finalPct >= 70 ? "#34d399" : "#f87171" }}>
+              {finalPct >= 70 ? `✅ Niveau Expert validé ! Score : ${finalPct}%` : `❌ Score insuffisant (${finalPct}%) — 70% requis. Vous pouvez repasser le quiz.`}
+            </span>
           </div>
         </div>
       </div>
@@ -1486,6 +1533,19 @@ export default function DashboardProExpert({ initialUser }) {
   const [showProfile, setShowProfile] = useState(false);
   const [activeNav, setActiveNav] = useState("dash");
 
+  // ── Recommandations IA (une seule fois par niveau) ────────────
+  const {
+    recommendations: aiRecos,
+    loading: aiLoading,
+    showModal: showRecoModal,
+    triggerRecommendation,
+    consultRecommendation,
+    closeModal: closeRecoModal,
+    reset: resetAI,
+  } = useRecommendationOnce({ userId, role: 'PRO', level: 'EXPERT' });
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [pendingContinue, setPendingContinue] = useState(null);
+
   const { enrollInSession, onCoursConsulted, onSessionComplete, onFinalQuizComplete } = useDashboardBDD({ profil: "PROFESSIONNEL", niveau: "EXPERT" });
 
   // ── Récupérer le profil complet depuis la BDD ──
@@ -1599,6 +1659,28 @@ export default function DashboardProExpert({ initialUser }) {
   const pct = TOTAL_SESSIONS > 0 ? Math.round(completedSessions.size / TOTAL_SESSIONS * 100) : 0;
   const allSessionsDone = TOTAL_SESSIONS > 0 && completedSessions.size === TOTAL_SESSIONS;
 
+  // ── Achievements dynamiques ──────────────────────────────────────────
+  const achieveProgressState = useMemo(() => ({
+    completedSessions, completedCours, coursQuizDone, sessionQuizDone,
+    finalQuizDone, finalQuizScore,
+    allSessionsDone: TOTAL_SESSIONS > 0 && completedSessions.size === TOTAL_SESSIONS,
+    progressionPct: TOTAL_SESSIONS > 0 ? Math.round(completedSessions.size / TOTAL_SESSIONS * 100) : 0,
+    xp: completedSessions.size * 30 + [...coursQuizDone].length * 5 + sessionQuizDone.size * 20 + (finalQuizDone ? 150 : 0),
+    analytics: { quizScores: [], avgScore: 0, successRate: 0 },
+  }), [completedSessions, completedCours, coursQuizDone, sessionQuizDone, finalQuizDone, finalQuizScore, TOTAL_SESSIONS]);
+
+  const { newlyUnlocked: newAchievements, clearNewlyUnlocked } = useAchievements({ niveau: 'EXPERT', progressState: achieveProgressState });
+  const [toastAch, setToastAch] = useState(null);
+
+  useEffect(() => {
+    if (newAchievements.length > 0) {
+      setToastAch(newAchievements[0]);
+      clearNewlyUnlocked();
+      const t = setTimeout(() => setToastAch(null), 4000);
+      return () => clearTimeout(t);
+    }
+  }, [newAchievements, clearNewlyUnlocked]);
+
   // ── Déverrouillage des sessions — même logique que Débutant ──
   const isSessionUnlocked = useCallback((pIdx, sIdx) => {
     if (!parcours[pIdx]) return false;
@@ -1634,29 +1716,43 @@ export default function DashboardProExpert({ initialUser }) {
     const sessId = view.sessionId;
     setSessionQuizDone(p => { const n = new Set(p); n.add(sessId); return n; });
     setCompletedSessions(p => { const n = new Set(p); n.add(sessId); return n; });
-    go("dash");
     if (payload?.answers && payload?.session) {
-      onSessionComplete({ sessionTitle: payload.session.title, score: payload.score, total: payload.total });
+      onSessionComplete({
+        sessionTitle: payload.session.title,
+        quizId: payload.quizId || payload.quiz?.id || null,
+        questions: payload.questions || [],
+        answersObj: payload.answers || {},
+        score: payload.score,
+        total: payload.total,
+      });
+      // Les recommandations sont générées uniquement après le quiz FINAL du niveau.
     }
+    go("dash");
   };
 
-  const handleFinalQuizComplete = async (score, pct, answersObj) => {
+  const handleFinalQuizComplete = async (score, pct, answersObj, questions) => {
     setFinalQuizDone(true);
     setFinalQuizScore({ score, pct });
     go("dash");
-    onFinalQuizComplete?.({ sessionTitle: "Quiz Final — Expert Professionnel", score, total: 20 });
+
+    // ✅ CORRIGÉ : questions et answersObj maintenant inclus dans le payload BDD
+    onFinalQuizComplete?.({
+      sessionTitle: "Quiz Final — Expert Professionnel",
+      label: "Quiz Final Niveau Expert — Professionnel",
+      niveauLabel: "Expert",
+      quizId: null,           // pas de quiz BDD unique pour le quiz final expert (questions agrégées)
+      questions: questions || [],
+      answersObj: answersObj || {},
+      score,
+      total: questions?.length ?? 20,
+    });
+
+    // ── Recommandations IA consolidées (niveau entier) ────────────
+    // Génère une seule fois (même si score < 70%). Si déjà générée → réaffiche.
+    triggerRecommendation();
 
     // ✅ Marque le niveau Expert comme complété si score >= 70%
     if (pct >= 70) {
-      try {
-        const passed = JSON.parse(localStorage.getItem("safecyber_final_quiz_passed") || "{}");
-        passed.expert = true;
-        localStorage.setItem("safecyber_final_quiz_passed", JSON.stringify(passed));
-      } catch {}
-      try {
-        const { default: ProProgressionService } = await import("../services/ProProgressionService");
-        await ProProgressionService.completeLevelAndAdvance("EXPERT");
-      } catch (e) { console.warn("completeLevelAndAdvance EXPERT:", e.message); }
     }
   };
 
@@ -1692,6 +1788,31 @@ export default function DashboardProExpert({ initialUser }) {
       <style>{S}</style>
       {showProfile && <ProfileModal user={user} userId={userId} onSave={u => { saveUser(u); setShowProfile(false); }} onClose={() => setShowProfile(false)} />}
 
+      {/* ── Modal Recommandations IA ── */}
+      {(showRecoModal || aiLoading) && (
+        <AIRecommendationsModal
+          recommendations={aiRecos}
+          loading={aiLoading}
+          profil="PRO"
+          onClose={() => { closeRecoModal(); resetAI(); setPendingContinue(null); }}
+          onContinue={() => {
+            closeRecoModal();
+            resetAI();
+            if (pendingContinue) { pendingContinue(); setPendingContinue(null); }
+          }}
+        />
+      )}
+
+      {/* ── Modal Historique Recommandations ── */}
+      {showHistoryModal && (
+        <RecommendationsHistoryModal
+          userId={userId}
+          profil="PRO"
+          niveau="EXPERT"
+          onClose={() => setShowHistoryModal(false)}
+        />
+      )}
+
       <div className="app">
         {/* ═══ SIDEBAR ═══ */}
         <nav className="sidebar">
@@ -1708,7 +1829,7 @@ export default function DashboardProExpert({ initialUser }) {
           <div style={{ flex: 1, overflowY: "auto", padding: "6px 0" }}>
             <div className="nav-section-label">Général</div>
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-              <div key={id} className={`nav-link ${activeNav === id ? "active" : ""}`} onClick={() => { setActiveNav(id); go("dash"); }}>
+              <div key={id} className={`nav-link ${activeNav === id ? "active" : ""}`} onClick={() => { setActiveNav(id); if (view.s !== "dash") go("dash"); }}>
                 {Icon(activeNav === id ? "var(--accent)" : "currentColor")} {label}
               </div>
             ))}
@@ -1896,8 +2017,49 @@ export default function DashboardProExpert({ initialUser }) {
 
           <main className="page">
 
-            {/* ─── DASHBOARD ─── */}
-            {view.s === "dash" && (
+            {/* ─── Sections de navigation ─── */}
+            {view.s === "dash" && activeNav === "sessions" && (
+              <SessionsView
+                parcours={parcours}
+                completedSessions={completedSessions}
+                sessionQuizDone={sessionQuizDone}
+                isSessionUnlocked={isSessionUnlocked}
+                onGoToSession={(pIdx, sessId) => go("session", pIdx, sessId)}
+              />
+            )}
+            {view.s === "dash" && activeNav === "modules" && (
+              <ModulesView
+                parcours={parcours}
+                completedSessions={completedSessions}
+                completedCours={completedCours}
+                coursQuizDone={coursQuizDone}
+                isSessionUnlocked={isSessionUnlocked}
+                onGoToSession={(pIdx, sessId) => go("session", pIdx, sessId)}
+              />
+            )}
+            {view.s === "dash" && activeNav === "analytiques" && (
+              <AnalyticsView
+                analytics={{ quizScores: [], successRate: 0, avgScore: 0, studyTime: completedCours.size * 5, lastActivity: null }}
+                progressionPct={pct}
+                completedSessions={completedSessions}
+                completedCours={completedCours}
+                sessionQuizDone={sessionQuizDone}
+                coursQuizDone={coursQuizDone}
+                finalQuizDone={finalQuizDone}
+                finalQuizScore={finalQuizScore}
+                TOTAL_SESSIONS={TOTAL_SESSIONS}
+                TOTAL_COURS={TOTAL_COURS}
+                xp={xp}
+                mastery={{ label: pct >= 90 ? "Expert" : pct >= 60 ? "Avancé" : pct >= 30 ? "Intermédiaire" : "Débutant", color: pct >= 90 ? "#34d399" : pct >= 60 ? "#22d3ee" : pct >= 30 ? "#a78bfa" : "#f87171", emoji: pct >= 90 ? "🌟" : pct >= 60 ? "⚡" : pct >= 30 ? "📈" : "🌱" }}
+                accent="var(--accent)"
+              />
+            )}
+            {view.s === "dash" && activeNav === "achievements" && (
+              <AchievementsView niveau="EXPERT" progressState={achieveProgressState} />
+            )}
+
+            {/* ─── DASHBOARD PRINCIPAL ─── */}
+            {view.s === "dash" && !["sessions","modules","analytiques","achievements"].includes(activeNav) && (
               <>
                 {/* KPIs */}
                 <div className="au" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginBottom: 22 }}>
@@ -1993,8 +2155,13 @@ export default function DashboardProExpert({ initialUser }) {
                       </button>
                     )}
                     {finalQuizDone && (
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: "rgba(52,211,153,.08)", border: "1px solid rgba(52,211,153,.2)", fontSize: 13, fontWeight: 600, color: "#34d399" }}>
-                        {Ic.trophy("#34d399")} Niveau Expert validé 🔥
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: "rgba(52,211,153,.08)", border: "1px solid rgba(52,211,153,.2)", fontSize: 13, fontWeight: 600, color: "#34d399" }}>
+                          {Ic.trophy("#34d399")} Niveau Expert validé 🔥
+                        </div>
+                        <button className="btn btn-sm" style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.35)", color: "#a5b4fc" }} onClick={() => consultRecommendation()}>
+                          📋 Consulter recommandation
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2175,9 +2342,1604 @@ export default function DashboardProExpert({ initialUser }) {
           </main>
         </div>
       </div>
+      {/* Achievement Toast */}
+      {toastAch && <AchievementToast achievement={toastAch} onClose={() => setToastAch(null)} />}
+
+      {/* CyberBot — Assistant Cybersécurité */}
+      <ChatbotButton accentColor="#0ea5e9" position={{ bottom: 24, right: 24 }} />
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

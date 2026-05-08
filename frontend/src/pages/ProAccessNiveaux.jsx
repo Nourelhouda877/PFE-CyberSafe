@@ -1,12 +1,51 @@
 // ProAccessNiveaux.jsx
-// ProAccessNiveaux.jsx
 // Page de gestion des niveaux CyberPro — Progression sécurisée & persistante
-// Règle : DÉBUTANT accessible dès le départ, suivants se débloquent par complétion
+// FIX v2 : correction de tous les bugs de mise à jour / rafraîchissement
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { getUserFromToken } from "../utils/token";
 import ProProgressionService from "../services/ProProgressionService";
+import api from "../api/axios";
+
+// ── Mots-clés du quiz final par niveau (doit correspondre aux labels enregistrés)
+const FINAL_QUIZ_KEYWORDS = {
+  DEBUTANT:      ["Pro Débutant", "Niveau Débutant", "Débutant"],
+  INTERMEDIAIRE: ["Niveau Intermédiaire", "Pro Interm", "Intermédiaire"],
+  EXPERT:        ["Niveau Expert", "Pro Expert", "Expert"],
+};
+
+/**
+ * Calcule la progression depuis les scores bruts (même logique que ProDashboardCore).
+ * Utilisé comme fallback si le backend retourne answered=0.
+ */
+function computeProgressionFromScores(scores, sessionsByLevel) {
+  const result = {};
+  for (const niveau of ["DEBUTANT", "INTERMEDIAIRE", "EXPERT"]) {
+    const keywords = FINAL_QUIZ_KEYWORDS[niveau];
+    const finalScore = scores.find(s =>
+      s.label && keywords.some(kw => s.label.includes(kw)) && s.score >= 70
+    );
+    const finalQuizPassed = !!finalScore;
+
+    // Compter sessions complétées (scores avec sessionId)
+    const sessionScores = scores.filter(s => s.sessionId != null);
+    const completedSessionIds = new Set(sessionScores.map(s => String(s.sessionId)));
+
+    const levelSessions = sessionsByLevel[niveau] || [];
+    const completedCount = levelSessions.filter(s => completedSessionIds.has(String(s.id))).length;
+    const totalSessions = levelSessions.length || 4;
+
+    const allDone = completedCount >= totalSessions;
+    const completed = allDone && finalQuizPassed;
+    const sessionPct = Math.round((completedCount * 90) / totalSessions);
+    const quizPct = finalQuizPassed ? 10 : 0;
+    const percentage = Math.min(100, sessionPct + quizPct);
+
+    result[niveau] = { answered: completedCount, total: totalSessions, completed, percentage, finalQuizDone: finalQuizPassed };
+  }
+  return result;
+}
 
 /* ─── Styles globaux ─────────────────────────────────────────────────────── */
 const PAGE_CSS = `
@@ -20,11 +59,10 @@ const PAGE_CSS = `
   @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
   @keyframes skeletonPulse{0%,100%{opacity:0.4}50%{opacity:0.8}}
   @keyframes unlockBounce{0%{transform:scale(0.8) rotate(-10deg)}60%{transform:scale(1.2) rotate(5deg)}100%{transform:scale(1) rotate(0deg)}}
+  @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 `;
 
 /* ─── Constantes ─────────────────────────────────────────────────────────── */
-const LEVEL_ORDER = ["debutant", "intermediaire", "expert"];
-
 const LEVEL_ROUTES = {
   DEBUTANT:      "/DashboardProDebutant",
   INTERMEDIAIRE: "/DashboardProIntermediare",
@@ -120,6 +158,10 @@ function LevelCard({ level, status, index, onClick }) {
     statusLabel = "🔓 Débloqué";    statusColor = level.color; statusBg = `${level.color}18`;
   }
 
+  // XP calculé depuis answered (sessions complétées) et non depuis pct
+  const xpPerSession = Math.round(level.xpMax / level.sessions);
+  const xpEarned = answered * xpPerSession;
+
   return (
     <div
       onClick={() => isUnlocked && onClick(level.route)}
@@ -183,7 +225,7 @@ function LevelCard({ level, status, index, onClick }) {
 
       <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between" }}>
         <span style={{ fontSize:"0.7rem",fontWeight:600,color:!isUnlocked?"#9ca3af":"#6b7280" }}>
-          {answered}/{level.sessions} sessions · {answered}/{level.xpMax} XP
+          {answered}/{level.sessions} sessions · {xpEarned}/{level.xpMax} XP
         </span>
         {isUnlocked ? (
           <div style={{ display:"flex",alignItems:"center",gap:6,padding:"9px 18px",borderRadius:99,background:level.grad,color:"#fff",fontFamily:"'Syne',sans-serif",fontSize:"0.85rem",fontWeight:700,boxShadow:`0 4px 16px ${level.color}44`,animation:!isCompleted&&pct>0&&pct<100?"pulse 2s ease-in-out infinite":"none" }}>
@@ -208,100 +250,225 @@ export default function ProAccessNiveaux() {
 
   const [proProgression, setProProgression] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const [retryKey, setRetryKey] = useState(0);
 
-  const fetchProgression = useCallback(async () => {
+  const isMountedRef = useRef(true);
+
+  const fetchProgression = useCallback(async (silent = false) => {
+    if (!isMountedRef.current) return;
+    if (!silent) setLoading(true);
+    setError(null);
+
     try {
-      setError(null);
+      // ── Appel principal : progression backend
       const data = await ProProgressionService.getUserProgression();
-      setProProgression(data);
+      console.log('[ProAccessNiveaux] Progression API:', data);
+
+      // ── Vérification : si le backend retourne answered=0 pour DEBUTANT
+      //    alors on calcule depuis les scores directs (même logique que le dashboard)
+      const debData = data?.DEBUTANT;
+      const needsFallback = !debData || (debData.answered === 0 && debData.percentage === 0);
+
+      if (needsFallback && tokenUser?.id) {
+        console.log('[ProAccessNiveaux] Backend returned 0 → fetching scores for fallback calculation');
+        try {
+          // Récupérer les scores bruts
+          const scoresRes = await api.get(`/api/scores/user/${tokenUser.id}`);
+          const scores = Array.isArray(scoresRes.data) ? scoresRes.data : [];
+
+          // Récupérer les sessions par niveau
+          const sessionsByLevel = {};
+          for (const niveau of ["DEBUTANT", "INTERMEDIAIRE", "EXPERT"]) {
+            try {
+              const sessRes = await api.get("/api/sessions", { params: { niveau, profil: "PROFESSIONNEL" } });
+              sessionsByLevel[niveau] = Array.isArray(sessRes.data) ? sessRes.data : [];
+            } catch { sessionsByLevel[niveau] = []; }
+          }
+
+          // Calculer la progression côté frontend
+          const localProgression = computeProgressionFromScores(scores, sessionsByLevel);
+          console.log('[ProAccessNiveaux] Fallback progression calculée:', localProgression);
+
+          // Fusionner avec les données backend (unlocked, userNiveau restent du backend)
+          const merged = { ...data };
+          for (const niveau of ["DEBUTANT", "INTERMEDIAIRE", "EXPERT"]) {
+            const backendLvl = data?.[niveau] || {};
+            const localLvl = localProgression[niveau];
+            // Prendre le maximum entre backend et fallback local
+            merged[niveau] = {
+              ...backendLvl,
+              answered:   Math.max(backendLvl.answered || 0,  localLvl.answered),
+              percentage: Math.max(backendLvl.percentage || 0, localLvl.percentage),
+              completed:  backendLvl.completed || localLvl.completed,
+              finalQuizDone: backendLvl.finalQuizDone || localLvl.finalQuizDone,
+            };
+          }
+
+          // Recalculer unlocked avec les nouvelles données fusionnées
+          const debCompleted   = merged.DEBUTANT?.completed      || false;
+          const interCompleted = merged.INTERMEDIAIRE?.completed  || false;
+          const userNiveau     = (merged.userNiveau || tokenUser?.niveau || 'DEBUTANT').toUpperCase();
+          const userIsInterOrAbove = userNiveau === 'INTERMEDIAIRE' || userNiveau === 'EXPERT';
+          const userIsExpert       = userNiveau === 'EXPERT';
+
+          merged.unlocked = {
+            DEBUTANT:      true,
+            INTERMEDIAIRE: debCompleted || userIsInterOrAbove,
+            EXPERT:        interCompleted || userIsExpert,
+          };
+          if (debCompleted && interCompleted) merged.currentLevel = 'EXPERT';
+          else if (debCompleted)             merged.currentLevel = 'INTERMEDIAIRE';
+          else                               merged.currentLevel = 'DEBUTANT';
+
+          if (isMountedRef.current) setProProgression(merged);
+        } catch (fallbackErr) {
+          console.warn('[ProAccessNiveaux] Fallback échoué:', fallbackErr);
+          if (isMountedRef.current) setProProgression(data);
+        }
+      } else {
+        if (isMountedRef.current) setProProgression(data);
+      }
     } catch (err) {
       console.error("Erreur chargement progression:", err);
-      setError("Impossible de charger votre progression. Vérifiez votre connexion.");
+      if (isMountedRef.current) {
+        setError("Impossible de charger votre progression. Vérifiez votre connexion.");
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [tokenUser?.id, tokenUser?.niveau]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── FIX #3 : Séparation des effets — 1 seul useEffect de montage/démontage
   useEffect(() => {
-    setLoading(true);
-    fetchProgression();
+    isMountedRef.current = true;
 
-    // Rafraîchissement périodique (30s)
-    const interval = setInterval(fetchProgression, 30_000);
+    // Chargement initial
+    fetchProgression(false);
 
-    // Rafraîchissement au retour sur l'onglet
+    // Rafraîchissement périodique (30s — moins agressif)
+    const interval = setInterval(() => fetchProgression(true), 30_000);
+
+    // Rafraîchissement au retour sur l'onglet — fetch silencieux (pas de spinner)
     const onVisible = () => {
       if (!document.hidden) {
-        // Vérifier si la progression a été invalidée pendant l'absence
-        const stale = localStorage.getItem('cyberpro_progression_stale');
-        if (stale) {
-          localStorage.removeItem('cyberpro_progression_stale');
-          setLoading(true);
-        }
-        fetchProgression();
+        fetchProgression(true);
       }
     };
     document.addEventListener("visibilitychange", onVisible);
 
-    // Écouter l'event custom émis par ProDashboardCore après complétion d'un niveau
+    // ── FIX #4 : Écouter l'event custom après complétion d'un niveau
+    //    On fetch directement depuis le backend — plus de mise à jour optimiste
+    //    qui peut désynchroniser l'état avec la BDD.
     const onLevelCompleted = (e) => {
-      console.log('[ProAccessNiveaux] Niveau complété:', e.detail?.niveau);
-      // Mettre à jour le token si un nouveau est fourni
+      console.log('[ProAccessNiveaux] Niveau complété event:', e.detail);
       if (e.detail?.newToken) {
         localStorage.setItem('accessToken', e.detail.newToken);
       }
-      // Recharger immédiatement la progression
-      setLoading(true);
-      fetchProgression();
+      // Fetch après un court délai pour laisser le backend persister
+      setTimeout(() => fetchProgression(false), 600);
     };
     window.addEventListener('cyberpro:level-completed', onLevelCompleted);
 
-    // Vérifier au montage si une progression stale existe (ex: retour depuis dashboard)
-    const staleOnMount = localStorage.getItem('cyberpro_progression_stale');
-    if (staleOnMount) {
-      localStorage.removeItem('cyberpro_progression_stale');
-    }
+    // ── FIX #5 : Session complétée → fetch depuis le backend (source de vérité)
+    //    Suppression de la mise à jour optimiste locale qui causait des désync.
+    const onSessionCompleted = () => {
+      setTimeout(() => fetchProgression(true), 800);
+    };
+    window.addEventListener('cyberpro:session-completed', onSessionCompleted);
+
+    // Quiz de session validé → refresh depuis BDD
+    const onSessionQuizDone = () => {
+      setTimeout(() => fetchProgression(true), 800);
+    };
+    window.addEventListener('cyberpro:quiz-session-done', onSessionQuizDone);
+
+    // Quiz final terminé → refresh depuis BDD
+    const onFinalQuizDone = () => {
+      setTimeout(() => fetchProgression(false), 800);
+    };
+    window.addEventListener('cyberpro:quiz-final-done', onFinalQuizDone);
+
+    // Nettoyage flag stale au montage
+    localStorage.removeItem('cyberpro_progression_stale');
 
     return () => {
+      isMountedRef.current = false;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener('cyberpro:level-completed', onLevelCompleted);
+      window.removeEventListener('cyberpro:session-completed', onSessionCompleted);
+      window.removeEventListener('cyberpro:quiz-session-done', onSessionQuizDone);
+      window.removeEventListener('cyberpro:quiz-final-done', onFinalQuizDone);
     };
-  }, [fetchProgression, retryKey]);
+  }, [fetchProgression]); // fetchProgression est stable → cet effet ne se relance jamais
+
+  /* ── FIX #6 : Handler du bouton Actualiser — attend la fin du fetch ────── */
+  const handleManualRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchProgression(false);
+  }, [fetchProgression]);
 
   /* ── Statuts calculés ─────────────────────────────────────────────────── */
-  // Règle : DÉBUTANT toujours accessible.
-  //         INTERMÉDIAIRE débloqué si DÉBUTANT complété.
-  //         EXPERT débloqué si INTERMÉDIAIRE complété.
-  //         Niveaux complétés restent accessibles pour révision.
   const levelStatuses = useMemo(() => {
-    // ✅ Fallback 1 : niveau du token JWT (mis à jour après completeLevelAndAdvance)
-    const tokenNiveau = tokenUser?.niveau?.toUpperCase() || "DEBUTANT";
-    const tokenInterUnlocked = ["INTERMEDIAIRE", "EXPERT"].includes(tokenNiveau);
-    const tokenExpertUnlocked = tokenNiveau === "EXPERT";
-
     const defaults = {
-      debutant:      { unlocked: true,              completed: false, percentage: 0, answered: 0 },
-      intermediaire: { unlocked: tokenInterUnlocked, completed: false, percentage: 0, answered: 0 },
-      expert:        { unlocked: tokenExpertUnlocked, completed: false, percentage: 0, answered: 0 },
+      debutant:      { unlocked: true,  completed: false, percentage: 0, answered: 0 },
+      intermediaire: { unlocked: false, completed: false, percentage: 0, answered: 0 },
+      expert:        { unlocked: false, completed: false, percentage: 0, answered: 0 },
     };
+
     if (!proProgression) return defaults;
 
-    const debDone   = ProProgressionService.isLevelCompleted("DEBUTANT", proProgression);
-    const interDone = ProProgressionService.isLevelCompleted("INTERMEDIAIRE", proProgression);
-    const expDone   = ProProgressionService.isLevelCompleted("EXPERT", proProgression);
+    const apiUnlocked = proProgression.unlocked || {};
 
-    // ✅ Fallback 2 : userNiveau retourné par l'API (champ du user en BDD)
-    const apiNiveau = proProgression.userNiveau || tokenNiveau;
-    const apiInterUnlocked = ["INTERMEDIAIRE", "EXPERT"].includes(apiNiveau);
-    const apiExpertUnlocked = apiNiveau === "EXPERT";
+    // userNiveau : niveau BDD (source de vérité côté backend)
+    const userNiveau = (proProgression.userNiveau || tokenUser?.niveau || 'DEBUTANT').toUpperCase();
+    const userIsInterOrAbove = userNiveau === 'INTERMEDIAIRE' || userNiveau === 'EXPERT';
+    const userIsExpert       = userNiveau === 'EXPERT';
+
+    const debData   = proProgression['DEBUTANT']      || {};
+    const interData = proProgression['INTERMEDIAIRE']  || {};
+    const expData   = proProgression['EXPERT']         || {};
+
+    const debCompleted   = debData.completed   || false;
+    const interCompleted = interData.completed || false;
+    const expCompleted   = expData.completed   || false;
+
+    // Unlock = API unlocked OR complétion calculée OR niveau BDD — les 3 en OR
+    const interUnlocked  = apiUnlocked['INTERMEDIAIRE'] === true || debCompleted   || userIsInterOrAbove;
+    const expertUnlocked = apiUnlocked['EXPERT']        === true || interCompleted || userIsExpert;
+
+    console.log('[ProAccessNiveaux] Statuts calculés:', {
+      userNiveau, apiUnlocked,
+      debCompleted, interCompleted, expCompleted,
+      interUnlocked, expertUnlocked,
+    });
 
     return {
-      debutant:      { unlocked: true,                           completed: debDone,   percentage: ProProgressionService.getLevelProgress("DEBUTANT", proProgression),      answered: ProProgressionService.getLevelData("DEBUTANT", proProgression)?.answered || 0 },
-      intermediaire: { unlocked: debDone || apiInterUnlocked,   completed: interDone, percentage: ProProgressionService.getLevelProgress("INTERMEDIAIRE", proProgression), answered: ProProgressionService.getLevelData("INTERMEDIAIRE", proProgression)?.answered || 0 },
-      expert:        { unlocked: interDone || apiExpertUnlocked, completed: expDone,   percentage: ProProgressionService.getLevelProgress("EXPERT", proProgression),         answered: ProProgressionService.getLevelData("EXPERT", proProgression)?.answered || 0 },
+      debutant: {
+        unlocked: true,
+        completed: debCompleted,
+        percentage: debData.percentage   || 0,
+        answered:   debData.answered     || 0,
+        finalQuizDone: debData.finalQuizDone || false,
+      },
+      intermediaire: {
+        unlocked: interUnlocked,
+        completed: interCompleted,
+        percentage: interData.percentage || 0,
+        answered:   interData.answered   || 0,
+        finalQuizDone: interData.finalQuizDone || false,
+      },
+      expert: {
+        unlocked: expertUnlocked,
+        completed: expCompleted,
+        percentage: expData.percentage   || 0,
+        answered:   expData.answered     || 0,
+        finalQuizDone: expData.finalQuizDone || false,
+      },
     };
   }, [proProgression, tokenUser?.niveau]);
 
@@ -310,9 +477,6 @@ export default function ProAccessNiveaux() {
     if (!levelStatuses.intermediaire.completed) return "intermediaire";
     return "expert";
   }, [levelStatuses]);
-
-  // Note: on ne stocke plus userLevel ici pour ne pas écraser la valeur du quiz.
-  // La navigation par carte utilise level.route directement (indépendant de localStorage).
 
   const returnRoute = LEVEL_ROUTES[currentLevelId.toUpperCase()] || "/DashboardProDebutant";
 
@@ -359,7 +523,7 @@ export default function ProAccessNiveaux() {
                   {active && <div style={{ position:"absolute",top:-4,right:-4,width:14,height:14,borderRadius:"50%",background:lv.color,border:"2px solid #fff" }} />}
                 </div>
                 {i < LEVELS.length - 1 && (
-                  <div style={{ width:80,height:3,borderRadius:99,background:levelStatuses[LEVELS[i].id].completed?"linear-gradient(90deg,#10b981,#059669)":"rgba(0,0,0,0.1)",transition:"background 0.3s" }} />
+                  <div style={{ width:80,height:3,borderRadius:99,background:levelStatuses[LEVELS[i].id].completed?"linear-gradient(90deg,#10b981,#059669)":"rgba(0,0,0,0.1)",transition:"background 0.5s" }} />
                 )}
               </div>
             );
@@ -370,9 +534,39 @@ export default function ProAccessNiveaux() {
         {error && (
           <div style={{ maxWidth:600,margin:"0 auto 32px",padding:"16px 24px",background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:12,display:"flex",alignItems:"center",justifyContent:"space-between",gap:16 }}>
             <span style={{ fontSize:"0.88rem",color:"#b91c1c",fontWeight:500 }}>⚠️ {error}</span>
-            <button onClick={() => { setLoading(true); setRetryKey(k => k+1); }} style={{ padding:"6px 14px",borderRadius:8,border:"none",background:"#b91c1c",color:"#fff",cursor:"pointer",fontSize:"0.8rem",fontWeight:700,flexShrink:0 }}>Réessayer</button>
+            <button
+              onClick={handleManualRefresh}
+              style={{ padding:"6px 14px",borderRadius:8,border:"none",background:"#b91c1c",color:"#fff",cursor:"pointer",fontSize:"0.8rem",fontWeight:700,flexShrink:0 }}
+            >
+              Réessayer
+            </button>
           </div>
         )}
+
+        {/* Bouton refresh manuel — FIX #7 : spinner pendant le chargement */}
+        <div style={{ textAlign:"center",marginBottom:16 }}>
+          <button
+            onClick={handleManualRefresh}
+            disabled={loading || refreshing}
+            style={{
+              padding:"6px 18px",borderRadius:99,
+              border:"1px solid #e5e7eb",
+              background: (loading || refreshing) ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.8)",
+              cursor: (loading || refreshing) ? "not-allowed" : "pointer",
+              fontSize:"0.78rem",fontWeight:600,color:"#64748b",
+              backdropFilter:"blur(8px)",
+              display:"inline-flex",alignItems:"center",gap:6,
+              transition:"opacity 0.2s",
+              opacity: (loading || refreshing) ? 0.6 : 1,
+            }}
+          >
+            {refreshing
+              ? <span style={{ display:"inline-block",animation:"spin 0.8s linear infinite" }}>⏳</span>
+              : "🔄"
+            }
+            {refreshing ? "Mise à jour..." : "Actualiser"}
+          </button>
+        </div>
 
         {/* Grille */}
         <div style={{ display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))",gap:24,maxWidth:1100,margin:"0 auto",padding:"0 24px 64px" }}>
@@ -398,3 +592,4 @@ export default function ProAccessNiveaux() {
     </>
   );
 }
+

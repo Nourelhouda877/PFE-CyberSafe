@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { getUserFromToken } from '../utils/token';
 import { getLevelRoute } from '../utils/levelRoute';
+import UserService from '../services/UserService';
 
 const Shield = ({ className }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -11,12 +12,9 @@ const Shield = ({ className }) => (
 );
 
 export default function LoginForm() {
-  const urlParams = new URLSearchParams(window.location.search);
-  const urlError = urlParams.get('error');
-  const errorMessages = { not_registered: "Aucun compte trouvé pour cet email. Veuillez d'abord vous inscrire." };
-  const [error, setError] = useState(urlError ? (errorMessages[urlError] || 'Erreur de connexion OAuth.') : null);
   const [email, setEmail]       = useState('');
   const [password, setPassword] = useState('');
+  const [error, setError]       = useState(null);
   const [loading, setLoading]   = useState(false);
   const navigate = useNavigate();
 
@@ -24,33 +22,59 @@ export default function LoginForm() {
     e.preventDefault();
     setError(null);
     setLoading(true);
+
     try {
       const res = await api.post('/auth/login', { email, password });
       const token = res.data?.accessToken || res.data?.token;
-      if (!token || typeof token !== 'string') throw new Error('Token invalide reçu du serveur.');
+      if (!token || typeof token !== 'string') {
+        throw new Error('Token invalide reçu du serveur.');
+      }
+
       localStorage.setItem('accessToken', token);
+
       const parsed = getUserFromToken();
       if (!parsed) throw new Error('Impossible de lire les infos du token.');
+
       localStorage.setItem('user', JSON.stringify(parsed));
-      if (parsed.role === 'ADMIN') {
-        localStorage.setItem('adminToken', token);
-        localStorage.setItem('adminEmail', parsed.email || email);
-        navigate('/admin/dashboard');
-        return;
+
+      // ── FIX BUG NIVEAU : vérifier le niveau RÉEL depuis la BDD ──────────
+      // On ne fait PAS confiance au JWT seul : le JWT peut contenir un niveau
+      // obsolète (ex: "EXPERT" du quiz initial alors que la progression réelle
+      // est encore DEBUTANT). On récupère le profil depuis /api/users/me
+      // qui retourne le niveau actuellement enregistré en BDD.
+      try {
+        const profile = await UserService.getCurrentUser();
+        const niveauBDD = profile?.niveau; // ex: "DEBUTANT", "INTERMEDIAIRE", "EXPERT", ou null
+
+        if (niveauBDD) {
+          // Niveau confirmé par la BDD → on l'utilise
+          localStorage.setItem('userLevel', niveauBDD.toLowerCase());
+        } else {
+          // Pas de niveau en BDD → forcer le quiz de placement
+          localStorage.removeItem('userLevel');
+        }
+      } catch (profileErr) {
+        // En cas d'erreur réseau, fallback sur le JWT mais avec avertissement
+        console.warn('⚠️ Impossible de vérifier le niveau BDD, fallback JWT:', profileErr);
+        if (parsed.niveau) {
+          localStorage.setItem('userLevel', parsed.niveau.toLowerCase());
+        } else {
+          localStorage.removeItem('userLevel');
+        }
       }
-      if (parsed.niveau) localStorage.setItem('userLevel', parsed.niveau.toLowerCase());
+
+      // Rediriger vers le dashboard correspondant au niveau réel
       navigate(getLevelRoute(parsed.role));
+
     } catch (err) {
       console.error('Login error:', err);
-      setError(err.response?.data?.message || err.message || 'Email ou mot de passe incorrect');
+      setError(err.response?.data?.message || err.message || 'Échec de la connexion');
     } finally {
       setLoading(false);
     }
   };
 
   const handleOAuth = (provider) => {
-    document.cookie = 'oauth_mode=login; path=/; max-age=300; SameSite=Lax';
-    document.cookie = 'oauth_role=; path=/; max-age=0';
     const base = api.defaults.baseURL || '';
     window.location.href = `${base}/oauth2/authorization/${provider}`;
   };
@@ -117,12 +141,12 @@ export default function LoginForm() {
           <button type="button" onClick={() => handleOAuth('google')}
             className="flex items-center justify-center gap-1 py-2 px-2 glass-morphism rounded-lg hover:bg-white/20 transition-all border-white/20 text-xs">
             <img src="https://www.svgrepo.com/show/355037/google.svg" alt="Google" className="w-4 h-4" />
-            <span className="font-semibold">Google</span>
+            <span className="font-semibold hidden sm:inline">Google</span>
           </button>
           <button type="button" onClick={() => handleOAuth('facebook')}
             className="flex items-center justify-center gap-1 py-2 px-2 glass-morphism rounded-lg hover:bg-white/20 transition-all border-white/20 text-xs">
             <img src="https://www.svgrepo.com/show/303145/facebook-icon-1-logo.svg" alt="Facebook" className="w-4 h-4" />
-            <span className="font-semibold">Facebook</span>
+            <span className="font-semibold hidden sm:inline">Facebook</span>
           </button>
         </div>
 

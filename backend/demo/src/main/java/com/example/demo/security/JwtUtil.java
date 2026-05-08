@@ -46,6 +46,8 @@ public class JwtUtil {
         if (user.getRole() != null) b.claim("role", user.getRole().name());
         if (user.getProfil() != null) b.claim("profil", user.getProfil().name());
         if (user.getNiveau() != null) b.claim("niveau", user.getNiveau().name());
+        if (user.getPrenom() != null) b.claim("prenom", user.getPrenom());
+        if (user.getNom() != null) b.claim("nom", user.getNom());
 
         return b.signWith(getSigningKey(), SignatureAlgorithm.HS256).compact();
     }

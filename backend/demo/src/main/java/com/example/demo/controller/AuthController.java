@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.demo.payload.ApiResponse;
+import com.example.demo.payload.ForgotPasswordRequest;
 import com.example.demo.payload.LoginRequest;
 import com.example.demo.payload.RegisterRequest;
 import com.example.demo.payload.ResetPasswordRequest;
@@ -39,13 +40,13 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<?> forgotPassword(@RequestBody LoginRequest request) {
+    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
         try {
             passwordResetService.createToken(request.getEmail());
-            return ResponseEntity.ok(new ApiResponse(true, "Code de vérification envoyé à votre email"));
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+            // Do not reveal whether the email exists — always return 200
         }
+        return ResponseEntity.ok(new ApiResponse(true, "Si cet email existe, un code de vérification a été envoyé"));
     }
 
     @PostMapping("/verify-reset-code")

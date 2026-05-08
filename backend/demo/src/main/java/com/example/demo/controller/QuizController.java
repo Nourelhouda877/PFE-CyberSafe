@@ -17,6 +17,7 @@ import com.example.demo.dto.QuizDTO;
 import com.example.demo.entity.Quiz;
 import com.example.demo.entity.User;
 import com.example.demo.enums.Niveau;
+import com.example.demo.enums.Profil;
 import com.example.demo.payload.ApiResponse;
 import com.example.demo.payload.ScoreRequest;
 import com.example.demo.repository.UserRepository;
@@ -79,14 +80,39 @@ public class QuizController {
     @GetMapping("/quizzes")
     public ResponseEntity<List<QuizDTO>> getQuizzesBySessionAndCours(
             @RequestParam(required = false) Long sessionId,
-            @RequestParam(required = false) Long coursId) {
-        
-        if (coursId != null) {
+            @RequestParam(required = false) Long coursId,
+            @RequestParam(required = false) String profil,
+            @RequestParam(required = false) String niveau) {
+
+        if (profil != null && niveau != null) {
+            try {
+                Profil profilEnum = Profil.valueOf(profil.toUpperCase());
+                Niveau niveauEnum = Niveau.valueOf(niveau.toUpperCase());
+                List<Quiz> quizzes = quizService.getQuizzesByProfilAndNiveau(profilEnum, niveauEnum);
+                List<QuizDTO> dtos = quizzes.stream()
+                        .map(quizService::convertToDTO)
+                        .collect(java.util.stream.Collectors.toList());
+                return ResponseEntity.ok(dtos);
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().build();
+            }
+        } else if (profil != null) {
+            try {
+                Profil profilEnum = Profil.valueOf(profil.toUpperCase());
+                List<Quiz> quizzes = quizService.getQuizzesByProfil(profilEnum);
+                List<QuizDTO> dtos = quizzes.stream()
+                        .map(quizService::convertToDTO)
+                        .collect(java.util.stream.Collectors.toList());
+                return ResponseEntity.ok(dtos);
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().build();
+            }
+        } else if (coursId != null) {
             return ResponseEntity.ok(quizService.getQuizDTOByCoursId(coursId));
         } else if (sessionId != null) {
             return ResponseEntity.ok(quizService.getQuizDTOBySessionId(sessionId));
         }
-        
+
         return ResponseEntity.ok(quizService.getAllQuizDTOs());
     }
 

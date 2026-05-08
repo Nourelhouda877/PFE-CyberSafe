@@ -50,15 +50,19 @@ public class User {
 
     // ================= Relations =================
 
+    @JsonIgnore
     @OneToMany(mappedBy = "user")
     private List<UserAnswer> userAnswers;
 
+    @JsonIgnore
     @OneToMany(mappedBy = "user")
     private List<Score> scores;
 
+    @JsonIgnore
     @OneToMany(mappedBy = "user")
     private List<ChatbotLog> chatbotLogs;
 
+    @JsonIgnore
     @ManyToMany
     @JoinTable(
         name = "user_sessions",

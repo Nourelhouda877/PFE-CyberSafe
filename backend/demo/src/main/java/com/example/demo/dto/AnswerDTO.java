@@ -4,14 +4,14 @@ package com.example.demo.dto;
 public class AnswerDTO {
 
     private Long questionId;
-    private int answerOption; // 1,2,3,4
+    private Long answerOption; // ID de l'option sélectionnée (Long pour correspondre à Option.id)
 
     // ✅ Constructeur vide
     public AnswerDTO() {
     }
 
     // ✅ Constructeur avec paramètres
-    public AnswerDTO(Long questionId, int answerOption) {
+    public AnswerDTO(Long questionId, Long answerOption) {
         this.questionId = questionId;
         this.answerOption = answerOption;
     }
@@ -26,11 +26,11 @@ public class AnswerDTO {
         this.questionId = questionId;
     }
 
-    public int getAnswerOption() {
+    public Long getAnswerOption() {
         return answerOption;
     }
 
-    public void setAnswerOption(int answerOption) {
+    public void setAnswerOption(Long answerOption) {
         this.answerOption = answerOption;
     }
 }

@@ -1,6 +1,8 @@
 package com.example.demo.repository;
 
-import com.example.demo.entity.Notification;
+import java.util.List;
+import java.util.Optional;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -8,20 +10,19 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Optional;
+import com.example.demo.entity.Notification;
 
 @Repository
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
     // ── Notifications normales (excluant PROG_STATE) ──────────────
     @Query("SELECT n FROM Notification n WHERE n.user.id = :userId " +
-           "AND n.type <> 'PROG_STATE' ORDER BY n.createdAt DESC")
+           "AND (n.type IS NULL OR n.type <> 'PROG_STATE') ORDER BY n.createdAt DESC")
     List<Notification> findByUserIdOrderByCreatedAtDesc(@Param("userId") Long userId);
 
     // ── Compte non-lus (excluant PROG_STATE) ─────────────────────
     @Query("SELECT COUNT(n) FROM Notification n WHERE n.user.id = :userId " +
-           "AND n.isRead = :isRead AND n.type <> 'PROG_STATE'")
+           "AND n.isRead = :isRead AND (n.type IS NULL OR n.type <> 'PROG_STATE')")
     long countByUserIdAndIsRead(@Param("userId") Long userId,
                                 @Param("isRead") Boolean isRead);
 
@@ -29,17 +30,17 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Modifying
     @Transactional
     @Query("UPDATE Notification n SET n.isRead = true " +
-           "WHERE n.user.id = :userId AND n.type <> 'PROG_STATE'")
+           "WHERE n.user.id = :userId AND (n.type IS NULL OR n.type <> 'PROG_STATE')")
     void markAllAsReadByUserId(@Param("userId") Long userId);
 
     // ── Liste ordonnée pour nettoyage ─────────────────────────────
     @Query("SELECT n FROM Notification n WHERE n.user.id = :userId " +
-           "AND n.type <> 'PROG_STATE' ORDER BY n.createdAt DESC")
+           "AND (n.type IS NULL OR n.type <> 'PROG_STATE') ORDER BY n.createdAt DESC")
     List<Notification> findByUserIdOrdered(@Param("userId") Long userId);
 
     // ── Déduplication: notif récente avec même message? ───────────
     @Query("SELECT COUNT(n) FROM Notification n WHERE n.user.id = :userId " +
-           "AND n.message = :message AND n.type <> 'PROG_STATE' " +
+           "AND n.message = :message AND (n.type IS NULL OR n.type <> 'PROG_STATE') " +
            "AND n.createdAt >= :since")
     long countRecentByUserIdAndMessage(@Param("userId") Long userId,
                                        @Param("message") String message,
@@ -55,6 +56,6 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     // ── Toutes les notifs normales pour nettoyage ─────────────────
     @Query("SELECT n FROM Notification n WHERE n.user.id = :userId " +
-           "AND n.type <> 'PROG_STATE' ORDER BY n.createdAt DESC")
+           "AND (n.type IS NULL OR n.type <> 'PROG_STATE') ORDER BY n.createdAt DESC")
     List<Notification> findAllNormalByUserId(@Param("userId") Long userId);
 }

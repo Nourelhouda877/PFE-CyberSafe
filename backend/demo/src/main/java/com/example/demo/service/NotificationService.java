@@ -1,18 +1,18 @@
 package com.example.demo.service;
 
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.example.demo.dto.NotificationDTO;
 import com.example.demo.entity.Notification;
 import com.example.demo.entity.User;
 import com.example.demo.repository.NotificationRepository;
 import com.example.demo.repository.UserRepository;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Service
 public class NotificationService {
@@ -144,5 +144,10 @@ public class NotificationService {
                 n.getIsRead(),
                 n.getCreatedAt()
         );
+    }
+
+    public void deleteAllForUser(Long userId) {
+        List<Notification> all = notificationRepository.findAllNormalByUserId(userId);
+        notificationRepository.deleteAll(all);
     }
 }

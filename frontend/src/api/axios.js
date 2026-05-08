@@ -9,7 +9,6 @@ const api = axios.create({
   baseURL: 'http://localhost:8686',
   headers: { 'Content-Type': 'application/json' },
 });
-
 // ── Ajoute le token JWT à chaque requête ─────────────────────────
 api.interceptors.request.use(
   (config) => {

@@ -1,11 +1,11 @@
 // src/App.jsx
+// Routing principal — version mise à jour avec ProLevelSelect et persistance niveau
 
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-
 import ProAccessNiveaux from "./pages/ProAccessNiveaux";
+import ProLevelSelect from "./pages/ProLevelSelect";
 
-import AdminPrivateRoute from './components/AdminPrivateRoute';
 import LoginPage from './pages/LoginPage';
 import SignUp from './components/SignUp';
 import ForgotPasswordForm from './components/ForgotPasswordForm';
@@ -25,230 +25,157 @@ import Profile from './pages/Profile';
 import Unauthorized from './pages/Unauthorized';
 import PrivateRoute from './components/PrivateRoute';
 import CyberSecurityHomepage from './pages/CyberSecurityHomepage';
-import AdminLoginPage from './pages/AdminLoginPage';
-import AdminDashboard from './pages/AdminDashboard';
-import DashboardCoursOptionnel from './pages/DashboardCoursOptionnel';
 
+import CyberBot from './components/CyberBot/CyberBot';
 import { getUserFromToken } from './utils/token';
-import { LEVEL_ROUTES } from './services/LevelService';
+import { getLocalNiveau, LEVEL_ROUTES } from './services/LevelService';
+import api from './api/axios';
+
 
 
 // Pages qui ne doivent PAS déclencher de redirection automatique
 const NO_REDIRECT_PATHS = [
-  '/admin',
   '/DashboardEnfantDebutant',
   '/DashboardEnfantIntermediaire',
   '/DashboardEnfantExpert',
   '/DashboardAccess',
   '/DashboardProDebutant',
   '/DashboardProIntermediare',
-  '/DashboardProExpert',
-  '/ProAccessNiveaux',
-  '/ProLevelSelect',
+  '/DashboardProExpert',  '/ProAccessNiveaux',  '/ProLevelSelect',
   '/EnfantQuiz',
   '/ProfessionalQuiz',
   '/profile',
   '/unauthorized',
-  '/CoursOptionnel',
 ];
 
 function OAuthTokenHandler({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [oauthProcessing, setOauthProcessing] = React.useState(false);
-  const [oauthError, setOauthError] = React.useState(null);
 
   useEffect(() => {
-
-    // ── Ne pas rediriger si déjà sur page protégée ──
+    // ── Si on est déjà sur une page dashboard/quiz → ne pas rediriger ──
     const isProtectedPage = NO_REDIRECT_PATHS.some(p =>
       location.pathname.toLowerCase().startsWith(p.toLowerCase())
     );
     if (isProtectedPage) return;
 
+    // ── Gérer le callback OAuth (token dans l'URL) ───────────────────
     const params = new URLSearchParams(window.location.search);
     const oauthToken = params.get('accessToken');
-    const oauthError = params.get('error');
-
-    // ── Gestion des erreurs OAuth renvoyées par le backend ──
-    if (oauthError) {
-      params.delete('error');
-      const newSearch = params.toString();
-      window.history.replaceState(
-        {},
-        document.title,
-        window.location.pathname + (newSearch ? '?' + newSearch : '')
-      );
-
-      // Nettoyer sessionStorage OAuth pending
-      sessionStorage.removeItem('oauth_pending_mode');
-      sessionStorage.removeItem('oauth_pending_role');
-      sessionStorage.removeItem('oauth_pending_age');
-      sessionStorage.removeItem('oauth_pending_profession');
-
-      if (oauthError === 'not_registered') {
-        navigate('/signup?error=not_registered');
-      } else if (oauthError === 'already_exists') {
-        // ✅ CORRECTION : le backend renvoyait vers /register (inexistant), maintenant /signup
-        navigate('/signup?error=already_exists');
-      } else if (oauthError === 'role_required') {
-        navigate('/signup?error=role_required');
-      }
-      return;
-    }
-
-    // ── Gestion OAuth token dans URL ──
     if (oauthToken) {
-      setOauthProcessing(true);
-
       localStorage.setItem('accessToken', oauthToken);
-
-      // ✅ CORRECTION : Nettoyer sessionStorage OAuth pending après succès
-      sessionStorage.removeItem('oauth_pending_mode');
-      sessionStorage.removeItem('oauth_pending_role');
-      sessionStorage.removeItem('oauth_pending_age');
-      sessionStorage.removeItem('oauth_pending_profession');
-
-      // reset niveau → force quiz si niveau absent du JWT
-      localStorage.removeItem('userLevel');
-
       params.delete('accessToken');
       const newSearch = params.toString();
-
-      window.history.replaceState(
-        {},
-        document.title,
-        window.location.pathname + (newSearch ? '?' + newSearch : '')
-      );
+      window.history.replaceState({}, document.title, window.location.pathname + (newSearch ? '?' + newSearch : ''));
     }
 
     const user = getUserFromToken();
-    if (!user) {
-      setOauthProcessing(false);
-      return;
-    }
+    if (!user) return;
 
-    // ── ADMIN priorité ──
-    if (user.role === 'ADMIN') {
-      navigate('/admin/dashboard');
-      setOauthProcessing(false);
-      return;
-    }
+    // ── NE PAS synchroniser le niveau depuis le JWT ──────────────────
+    // IMPORTANT : Le JWT peut contenir un niveau obsolète (ex: "EXPERT"
+    // défini lors du quiz de positionnement initial, alors que la vraie
+    // progression de l'utilisateur est encore DEBUTANT).
+    // Le niveau correct est écrit dans localStorage par LoginForm.jsx
+    // après vérification depuis /api/users/me (BDD source de vérité).
+    // Ici on se contente de lire ce qui est déjà dans localStorage.
 
-    // ── PROFESSIONNEL ──
+    // ── Redirection selon rôle + niveau ─────────────────────────────
     if (user.role === 'PROFESSIONNEL') {
-
-      if (!user.niveau) {
+      const savedLevel = getLocalNiveau();
+      if (savedLevel && savedLevel !== 'DEBUTANT') {
+        navigate(LEVEL_ROUTES[savedLevel] || '/ProLevelSelect');
+      } else if (savedLevel === 'DEBUTANT') {
+        navigate('/DashboardProDebutant');
+      } else {
         navigate('/ProfessionalQuiz');
-      } else {
-        const niveauUpper = user.niveau.toUpperCase();
-        const route = LEVEL_ROUTES[niveauUpper] || '/DashboardProDebutant';
-        navigate(route);
       }
-
-    }
-
-    // ── ENFANT ──
-    else if (user.role === 'ENFANT') {
-
-      if (!user.niveau) {
-        navigate('/EnfantQuiz');
-      } else {
-        const niveauLower = user.niveau.toLowerCase();
-
-        if (niveauLower === 'expert') {
-          navigate('/DashboardEnfantExpert');
-        } else if (niveauLower === 'intermediaire') {
-          navigate('/DashboardEnfantIntermediaire');
-        } else {
-          navigate('/DashboardEnfantDebutant');
-        }
-      }
-
-    }
-
-    // ── fallback ──
-    else {
+    } else if (user.role === 'ENFANT') {
+      // ── For ENFANT: always validate level against DB before redirecting ──
+      // This prevents accessing locked levels after reconnection.
+      api.get('/api/users/me')
+        .then(res => {
+          const dbLevel = res.data?.niveau?.toLowerCase() || null;
+          if (dbLevel) {
+            // DB is the source of truth — sync and redirect
+            localStorage.setItem('userLevel', dbLevel);
+            if (dbLevel === 'expert') navigate('/DashboardEnfantExpert');
+            else if (dbLevel === 'intermediaire') navigate('/DashboardEnfantIntermediaire');
+            else navigate('/DashboardEnfantDebutant');
+          } else {
+            // No level in DB → quiz required
+            localStorage.removeItem('userLevel');
+            navigate('/EnfantQuiz');
+          }
+        })
+        .catch(() => {
+          // Fallback to localStorage if network error
+          const savedLevel = localStorage.getItem('userLevel');
+          if (savedLevel) {
+            if (savedLevel === 'expert') navigate('/DashboardEnfantExpert');
+            else if (savedLevel === 'intermediaire') navigate('/DashboardEnfantIntermediaire');
+            else navigate('/DashboardEnfantDebutant');
+          } else {
+            navigate('/EnfantQuiz');
+          }
+        });
+    } else {
       navigate('/profile');
     }
-
-    setOauthProcessing(false);
-
   }, [navigate, location.pathname]);
-
-  // ✅ CORRECTION : Afficher un écran de chargement pendant le traitement OAuth
-  // pour éviter tout flash de contenu ou redirection prématurée
-  if (oauthProcessing) {
-    return (
-      <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        height: '100vh', background: '#0f172a', color: '#fff', flexDirection: 'column', gap: '16px'
-      }}>
-        <div style={{
-          width: '48px', height: '48px', border: '3px solid #3b82f6',
-          borderTopColor: 'transparent', borderRadius: '50%',
-          animation: 'spin 0.8s linear infinite'
-        }} />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        <p style={{ fontSize: '14px', color: '#94a3b8' }}>Finalisation de l'inscription...</p>
-      </div>
-    );
-  }
 
   return children;
 }
-
 
 export default function App() {
   return (
     <BrowserRouter>
       <OAuthTokenHandler>
-
         <Routes>
-
-          {/* ── PUBLIC ── */}
-          <Route path="/" element={<CyberSecurityHomepage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/signup" element={<SignUp />} />
+          {/* ── Routes publiques ────────────────────────────── */}
+          <Route path="/"                element={<CyberSecurityHomepage />} />
+          <Route path="/login"           element={<LoginPage />} />
+          <Route path="/signup"          element={<SignUp />} />
           <Route path="/forgot-password" element={<ForgotPasswordForm />} />
 
-          {/* ── PROFESSIONNEL ── */}
+          {/* ── Routes Professionnel ──────────────────────── */}
           <Route element={<PrivateRoute allowedRoles={['PROFESSIONNEL']} />}>
-            <Route path="/ProfessionalQuiz" element={<ProfessionalQuiz />} />
-            <Route path="/ProAccessNiveaux" element={<ProAccessNiveaux />} />
-            <Route path="/DashboardProDebutant" element={<DashboardProDebutant />} />
+            <Route path="/ProfessionalQuiz"       element={<ProfessionalQuiz />} />
+            <Route path="/ProLevelSelect"          element={<ProLevelSelect />} />
+            <Route path="/ProAccessNiveaux"        element={<ProAccessNiveaux />} />
+            <Route path="/DashboardProDebutant"    element={<DashboardProDebutant />} />
             <Route path="/DashboardProIntermediare" element={<DashboardProIntermediare />} />
-            <Route path="/DashboardProExpert" element={<DashboardProExpert />} />
-            <Route path="/CoursOptionnel" element={<DashboardCoursOptionnel />} />
+            <Route path="/DashboardProExpert"      element={<DashboardProExpert />} />
           </Route>
 
-          {/* ── ENFANT ── */}
+          {/* ── Routes Enfant ─────────────────────────────── */}
           <Route element={<PrivateRoute allowedRoles={['ENFANT']} />}>
-            <Route path="/EnfantQuiz" element={<EnfantQuiz />} />
-            <Route path="/DashboardAccess" element={<DashboardAccessPage />} />
-            <Route path="/DashboardEnfantDebutant" element={<DashboardEnfantDebutant />} />
+            <Route path="/EnfantQuiz"                   element={<EnfantQuiz />} />
+            <Route path="/DashboardAccess"              element={<DashboardAccessPage />} />
+            <Route path="/DashboardEnfantDebutant"      element={<DashboardEnfantDebutant />} />
             <Route path="/DashboardEnfantIntermediaire" element={<DashboardEnfantIntermediaire />} />
-            <Route path="/DashboardEnfantExpert" element={<DashboardEnfantExpert />} />
+            <Route path="/DashboardEnfantExpert"        element={<DashboardEnfantExpert />} />
           </Route>
 
-          {/* ── PROFILE ── */}
+          {/* ── Route Profile (tout rôle authentifié) ──────── */}
           <Route element={<PrivateRoute />}>
             <Route path="/profile" element={<Profile />} />
           </Route>
 
-          {/* ── ADMIN ── */}
-          <Route path="/admin/login" element={<AdminLoginPage />} />
-          <Route element={<AdminPrivateRoute />}>
-            <Route path="/admin/dashboard" element={<AdminDashboard />} />
-          </Route>
-
-          {/* ── ERRORS ── */}
           <Route path="/unauthorized" element={<Unauthorized />} />
-          <Route path="*" element={<Unauthorized />} />
-
+          <Route path="*"             element={<Unauthorized />} />
         </Routes>
 
+        {/* CyberBot flottant pour tous les utilisateurs connectés */}
+        <AuthenticatedCyberBot />
       </OAuthTokenHandler>
     </BrowserRouter>
   );
+}
+
+// AuthenticatedCyberBot - renders CyberBot only when user is logged in
+function AuthenticatedCyberBot() {
+  const user = getUserFromToken();
+  if (!user) return null;
+  return <CyberBot />;
 }

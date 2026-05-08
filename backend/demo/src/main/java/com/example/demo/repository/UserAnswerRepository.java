@@ -18,12 +18,10 @@ public interface UserAnswerRepository extends JpaRepository<UserAnswer, Long> {
     Optional<UserAnswer> findByUserIdAndQuestionId(Long userId, Long questionId);
 
     // ✅ IDs de questions déjà répondues par l'utilisateur
-    // Utilisé pour ne pas répéter les questions au rechargement
     @Query("SELECT ua.question.id FROM UserAnswer ua WHERE ua.user.id = :userId AND ua.question IS NOT NULL")
     List<Long> findAnsweredQuestionIdsByUserId(@Param("userId") Long userId);
 
-    // Cours complétés = user a répondu à TOUTES les questions du mini-quiz d'un cours
-    // DISTINCT pour éviter doublons si la question est répondue plusieurs fois (anti-dup géré en service)
+    // Cours complétés
     @Query("SELECT DISTINCT ua.question.quiz.cours.id FROM UserAnswer ua " +
            "WHERE ua.user.id = :userId AND ua.question.quiz.cours IS NOT NULL")
     List<Long> findCompletedCoursIdsByUserId(@Param("userId") Long userId);
@@ -33,8 +31,105 @@ public interface UserAnswerRepository extends JpaRepository<UserAnswer, Long> {
            "WHERE ua.user.id = :userId AND ua.question.quiz.cours.session IS NOT NULL")
     List<Long> findAnsweredSessionIdsByUserId(@Param("userId") Long userId);
 
-    // XP total: SUM des XP des cours DISTINCTS complétés
+    // XP total
     @Query("SELECT COALESCE(SUM(DISTINCT ua.question.quiz.cours.xp), 0) FROM UserAnswer ua " +
            "WHERE ua.user.id = :userId AND ua.question.quiz.cours IS NOT NULL")
     Integer findTotalXpByUserId(@Param("userId") Long userId);
+
+    // ── AGRÉGATION PAR NIVEAU — couvre TOUS les chemins possibles ──────────────
+    //
+    // Schéma des relations dans la BDD :
+    //   Chemin A (quiz de cours/session normale) :
+    //     UserAnswer → Question → Quiz → Cours → Session [niveau, profil]
+    //
+    //   Chemin B (quiz final de niveau, attaché directement à la session) :
+    //     UserAnswer → Question → Quiz → Session [niveau, profil]
+    //     (Quiz.cours IS NULL, Quiz.session IS NOT NULL, Quiz.type = FINAL)
+    //
+    //   Chemin C (quiz final de session, lui aussi attaché à Quiz.session) :
+    //     UserAnswer → Question → Quiz → Session [niveau, profil]
+    //     (Quiz.cours IS NULL, Quiz.session IS NOT NULL, Quiz.type = NORMAL)
+    //
+    // La requête couvre les trois chemins avec DISTINCT pour éviter les doublons.
+    // ───────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Récupère TOUTES les réponses d'un utilisateur pour un niveau donné,
+     * tous quiz confondus (quiz de cours, quiz final de session, quiz final de niveau).
+     *
+     * Utilisé par LLMRecommendationService pour agréger les erreurs complètes
+     * avant de générer la recommandation IA consolidée.
+     */
+    @Query("SELECT DISTINCT ua FROM UserAnswer ua " +
+           "JOIN ua.question q " +
+           "JOIN q.quiz qz " +
+           "WHERE ua.user.id = :userId " +
+           "AND (" +
+           // Chemin A : quiz lié via Cours → Session
+           "  (qz.cours IS NOT NULL " +
+           "   AND qz.cours.session IS NOT NULL " +
+           "   AND qz.cours.session.niveau = :niveau " +
+           "   AND qz.cours.session.profil = :profil) " +
+           "  OR " +
+           // Chemin B/C : quiz lié directement à la Session
+           "  (qz.cours IS NULL " +
+           "   AND qz.session IS NOT NULL " +
+           "   AND qz.session.niveau = :niveau " +
+           "   AND qz.session.profil = :profil) " +
+           ")")
+    List<UserAnswer> findByUserIdAndNiveauAndProfil(
+            @Param("userId") Long userId,
+            @Param("niveau") com.example.demo.enums.Niveau niveau,
+            @Param("profil") com.example.demo.enums.Profil profil);
+
+    /**
+     * Récupère uniquement les réponses INCORRECTES pour un utilisateur sur un niveau.
+     * Même couverture des trois chemins que findByUserIdAndNiveauAndProfil.
+     *
+     * Optimisation : filtre en base plutôt qu'en Java pour réduire la charge réseau.
+     */
+    @Query("SELECT DISTINCT ua FROM UserAnswer ua " +
+           "JOIN ua.question q " +
+           "JOIN q.quiz qz " +
+           "WHERE ua.user.id = :userId " +
+           "AND ua.isCorrect = false " +
+           "AND (" +
+           "  (qz.cours IS NOT NULL " +
+           "   AND qz.cours.session IS NOT NULL " +
+           "   AND qz.cours.session.niveau = :niveau " +
+           "   AND qz.cours.session.profil = :profil) " +
+           "  OR " +
+           "  (qz.cours IS NULL " +
+           "   AND qz.session IS NOT NULL " +
+           "   AND qz.session.niveau = :niveau " +
+           "   AND qz.session.profil = :profil) " +
+           ")")
+    List<UserAnswer> findIncorrectByUserIdAndNiveauAndProfil(
+            @Param("userId") Long userId,
+            @Param("niveau") com.example.demo.enums.Niveau niveau,
+            @Param("profil") com.example.demo.enums.Profil profil);
+
+    /**
+     * Compte le nombre de réponses d'un utilisateur pour un niveau donné.
+     * Utile pour un check rapide avant de déclencher la génération Gemini.
+     */
+    @Query("SELECT COUNT(DISTINCT ua.id) FROM UserAnswer ua " +
+           "JOIN ua.question q " +
+           "JOIN q.quiz qz " +
+           "WHERE ua.user.id = :userId " +
+           "AND (" +
+           "  (qz.cours IS NOT NULL " +
+           "   AND qz.cours.session IS NOT NULL " +
+           "   AND qz.cours.session.niveau = :niveau " +
+           "   AND qz.cours.session.profil = :profil) " +
+           "  OR " +
+           "  (qz.cours IS NULL " +
+           "   AND qz.session IS NOT NULL " +
+           "   AND qz.session.niveau = :niveau " +
+           "   AND qz.session.profil = :profil) " +
+           ")")
+    long countByUserIdAndNiveauAndProfil(
+            @Param("userId") Long userId,
+            @Param("niveau") com.example.demo.enums.Niveau niveau,
+            @Param("profil") com.example.demo.enums.Profil profil);
 }

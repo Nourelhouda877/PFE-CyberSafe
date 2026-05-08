@@ -135,7 +135,6 @@ export default function QuizWithTimer() {
   const warning = timeLeft <= 45 && timeLeft > 20;
 
   const niveau = detectLevel(score, questions.length);
-  localStorage.setItem('userLevel', niveau);
 
   let level = {};
   if (niveau === 'debutant') {
@@ -154,6 +153,9 @@ export default function QuizWithTimer() {
   useEffect(() => {
     if (phase !== "result") return;
 
+    // ✅ FIX: Move localStorage write out of render body to avoid setState-during-render warning
+    localStorage.setItem('userLevel', niveau);
+
     const saveResultsToDB = async () => {
       const userId = getIdFromToken();
       if (!userId) {
@@ -167,20 +169,30 @@ export default function QuizWithTimer() {
       const niveauEnum = niveau === 'expert' ? 'EXPERT'
                        : niveau === 'intermediaire' ? 'INTERMEDIAIRE'
                        : 'DEBUTANT';
-      await updateUserLevel(niveauEnum);
+      try {
+        // ✅ positioning=true → bypass validation transition (quiz de positionnement)
+        await updateUserLevel(niveauEnum, true);
+      } catch (levelErr) {
+        // ✅ FIX: Ne pas abandonner si le niveau échoue (ex: transition déjà faite)
+        // On continue quand même pour sauvegarder score + réponses
+        console.warn('⚠️ Niveau non mis à jour (peut-être déjà correct):', levelErr.message);
+      }
 
       // 2) Enregistrement du score en BDD (table 'scores')
       await saveScore({
         userId,
         scoreValue: pct,
         datePassage: new Date().toISOString(),
+        label: `Quiz Positionnement Professionnel`,
       });
 
       // 3) Enregistrement des réponses en BDD (table 'user_answers')
+      // ✅ FIX: on inclut l'index comme référence (les questions pro sont hardcodées côté front)
       const answersToSave = questions.map((q, i) => ({
         selectedOption: answers[i] !== undefined ? q.options[answers[i]] : 'Non répondu',
         isCorrect:      answers[i] === q.correct,
         competenceType: 'cybersecurite-professionnel',
+        // questionId non disponible (questions hardcodées), on passe sans pour ne pas bloquer
       }));
       await saveAnswers({ userId, answers: answersToSave });
 
@@ -193,16 +205,25 @@ export default function QuizWithTimer() {
   }, [phase]);
 
   // Redirection automatique
+  // ✅ FIX: navigate() must NOT be called inside a setState updater.
+  // Move navigate() out of the updater into a separate effect.
   useEffect(() => {
     if (phase !== "result") return;
     const countdownInterval = setInterval(() => {
       setRedirectCountdown(prev => {
-        if (prev <= 1) { clearInterval(countdownInterval); navigate(dashboardRoute); return 0; }
+        if (prev <= 1) { clearInterval(countdownInterval); return 0; }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(countdownInterval);
-  }, [phase, dashboardRoute, navigate]);
+  }, [phase, dashboardRoute]);
+
+  // Watch for countdown reaching 0, then navigate
+  useEffect(() => {
+    if (phase === "result" && redirectCountdown === 0) {
+      navigate(dashboardRoute);
+    }
+  }, [redirectCountdown, phase, dashboardRoute, navigate]);
 
   const radius = 30, circ = 2 * Math.PI * radius;
   const dashOffset = circ * (1 - timeLeft / QUIZ_DURATION);

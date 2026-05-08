@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.dto.QuizDTO;
 import com.example.demo.entity.Quiz;
 import com.example.demo.enums.Niveau;
 import com.example.demo.enums.Profil;
@@ -20,7 +21,7 @@ import com.example.demo.repository.UserRepository;
 import com.example.demo.service.QuizService;
 
 /**
- * APIs for children (profil=ENFANT).  Only users with the ENFANT role can call these endpoints.
+ * APIs for children (profil=ENFANT). Only users with the ENFANT role can call these endpoints.
  */
 @RestController
 @RequestMapping("/api/enfant")
@@ -35,18 +36,35 @@ public class EnfantController {
     }
 
     /**
-     * Return available quizzes for a child at the specified level.
-     * Frontend route: /EnfantQuiz will hit this before rendering question list.
+     * ✅ CORRIGÉ : Retourne List<QuizDTO> avec TOUTES les questions imbriquées
+     * au lieu de List<Quiz> (entité brute sans questions chargées côté JSON).
+     *
+     * Endpoint appelé par le frontend EnfantQuiz.jsx :
+     *   GET /api/enfant/quiz/{niveau}
+     *   ex: GET /api/enfant/quiz/DEBUTANT
+     *
+     * La réponse est un tableau de QuizDTO, chacun contenant ses questions
+     * avec leurs options. Le frontend doit faire flatMap pour obtenir
+     * toutes les questions à afficher.
      */
     @GetMapping("/quiz/{niveau}")
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('ENFANT')")
-    public List<Quiz> getQuizForLevel(@PathVariable Niveau niveau) {
-        return quizService.getQuizzesByProfilAndNiveau(Profil.ENFANT, niveau);
+    public ResponseEntity<List<QuizDTO>> getQuizForLevel(@PathVariable Niveau niveau) {
+        List<Quiz> quizzes = quizService.getQuizzesByProfilAndNiveau(Profil.ENFANT, niveau);
+        List<QuizDTO> dtos = quizzes.stream()
+                .map(quizService::convertToDTO)
+                .collect(java.util.stream.Collectors.toList());
+        return ResponseEntity.ok(dtos);
     }
 
     /**
-     * Children submit their score using the same payload as professionals.  The backend updates
-     * the user level (DEBUTANT/INTERMEDIAIRE/PRO) according to thresholds defined in QuizController.
+     * Children submit their score. The backend updates the user level
+     * (DEBUTANT / INTERMEDIAIRE / EXPERT) according to score thresholds.
+     *
+     * Thresholds :
+     *   < 50%  → DEBUTANT
+     *   50-80% → INTERMEDIAIRE
+     *   > 80%  → EXPERT
      */
     @PostMapping("/quiz/submit")
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('ENFANT')")

@@ -5,10 +5,14 @@
 // Design identique à l'original
 // ═══════════════════════════════════════════════════════════════
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { getUserFromToken } from "../utils/token";
 import api from "../api/axios";
+import ChatbotButton from "../components/CyberBot/chatbotButton";
+import useRecommendationOnce from "../hooks/useRecommendationOnce";
+import LLMRecommendationsModal from "../components/LLMRecommendationModal";
+import RecommendationsHistoryModal from "../components/RecommendationsHistoryModal";
 
 // ── CSS Global ─────────────────────────────────────────────────
 const GLOBAL_CSS = `
@@ -30,6 +34,127 @@ const GLOBAL_CSS = `
   @keyframes slideIn{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:translateX(0)}}
   @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
   @keyframes glowPulse{0%,100%{box-shadow:0 0 8px currentColor}50%{box-shadow:0 0 22px currentColor,0 0 40px currentColor}}
+`;
+
+// ── Styles pour le visionneur de cours (HTML riche de la BDD) ──
+const CV_STYLES = (color) => `
+  .cv-art { font-family:'Nunito',sans-serif; display:flex; flex-direction:column; gap:0; }
+
+  /* ── Titres ── */
+  .cv-art h1 {
+    font-family:'Baloo 2',cursive; font-size:1.25rem; font-weight:900; color:#1e293b;
+    margin:0 0 20px; line-height:1.3; padding-bottom:12px;
+    border-bottom:3px solid ${color}33;
+  }
+  .cv-art h2 {
+    font-family:'Baloo 2',cursive; font-size:1.05rem; font-weight:800; color:#1e293b;
+    margin:24px 0 10px; padding:0 0 0 14px;
+    border-left:4px solid ${color}; line-height:1.4;
+    display:flex; align-items:center; gap:8px;
+  }
+  .cv-art h2::before { content:'🌐'; font-size:1rem; }
+  .cv-art h3 {
+    font-size:0.95rem; font-weight:800; color:#334155;
+    margin:16px 0 8px; display:flex; align-items:center; gap:8px;
+    padding:0 0 0 12px; border-left:3px solid ${color}55;
+  }
+  .cv-art h3::before { content:'👤'; font-size:0.9rem; }
+
+  /* ── Paragraphes ── */
+  .cv-art p {
+    font-size:0.95rem; color:#374151; line-height:1.9; margin:0 0 14px; font-weight:500;
+  }
+
+  /* ── Listes ── */
+  .cv-art ul { padding-left:0; margin:0 0 16px; list-style:none; display:flex; flex-direction:column; gap:6px; }
+  .cv-art ol { padding-left:0; margin:0 0 16px; list-style:none; counter-reset:ol-counter; display:flex; flex-direction:column; gap:6px; }
+  .cv-art ul li {
+    font-size:0.9rem; color:#374151; line-height:1.7;
+    padding:8px 14px 8px 16px;
+    border-left:3px solid ${color}66;
+    background:${color}06; border-radius:0 10px 10px 0;
+    font-weight:500; transition:background 0.15s;
+  }
+  .cv-art ol li {
+    counter-increment:ol-counter;
+    font-size:0.9rem; color:#374151; line-height:1.7;
+    padding:8px 14px 8px 44px; position:relative;
+    background:${color}06; border-radius:10px;
+    font-weight:500; border:1px solid ${color}18;
+  }
+  .cv-art ol li::before {
+    content:counter(ol-counter);
+    position:absolute; left:12px; top:50%; transform:translateY(-50%);
+    width:22px; height:22px; border-radius:50%;
+    background:${color}; color:#fff;
+    font-size:0.72rem; font-weight:800;
+    display:flex; align-items:center; justify-content:center;
+    line-height:1;
+  }
+
+  /* ── Texte inline ── */
+  .cv-art strong { color:#1e293b; font-weight:800; }
+  .cv-art em { color:${color}; font-style:normal; font-weight:700; }
+  .cv-art code { background:${color}15; color:${color}; padding:2px 8px; border-radius:6px; font-size:0.82rem; font-family:monospace; font-weight:700; }
+
+  /* ── Séparateur ── */
+  .cv-art hr { border:none; border-top:2px dashed ${color}30; margin:20px 0; }
+
+  /* ── Blockquote = règle magique / conseil ── */
+  .cv-art blockquote {
+    margin:16px 0; padding:14px 18px;
+    background:linear-gradient(135deg,${color}12,${color}06);
+    border-left:4px solid ${color};
+    border-radius:0 14px 14px 0;
+    font-size:0.9rem; color:#374151; line-height:1.75; font-weight:600;
+  }
+
+  /* ── Boîtes sémantiques ── */
+  .cv-art .co-tip, .cv-art .co-tip-e {
+    background:rgba(16,185,129,0.07);
+    border:1.5px solid rgba(16,185,129,0.35);
+    border-radius:14px; padding:14px 18px; margin:14px 0;
+    position:relative; padding-left:52px;
+  }
+  .cv-art .co-tip::before, .cv-art .co-tip-e::before {
+    content:'💡'; position:absolute; left:14px; top:14px; font-size:1.2rem;
+  }
+  .cv-art .co-tip p, .cv-art .co-tip-e p { margin:0; color:#065f46; font-weight:700; font-size:0.88rem; line-height:1.7; }
+
+  .cv-art .co-danger, .cv-art .co-danger-e {
+    background:rgba(239,68,68,0.06);
+    border:1.5px solid rgba(239,68,68,0.32);
+    border-radius:14px; padding:14px 18px; margin:14px 0;
+    position:relative; padding-left:52px;
+  }
+  .cv-art .co-danger::before, .cv-art .co-danger-e::before {
+    content:'🚨'; position:absolute; left:14px; top:14px; font-size:1.2rem;
+  }
+  .cv-art .co-danger p, .cv-art .co-danger-e p { margin:0; color:#991b1b; font-weight:700; font-size:0.88rem; line-height:1.7; }
+
+  .cv-art .co-warn {
+    background:rgba(245,158,11,0.07);
+    border:1.5px solid rgba(245,158,11,0.38);
+    border-radius:14px; padding:14px 18px; margin:14px 0;
+    position:relative; padding-left:52px;
+  }
+  .cv-art .co-warn::before {
+    content:'📌'; position:absolute; left:14px; top:14px; font-size:1.2rem;
+  }
+  .cv-art .co-warn p { margin:0; color:#92400e; font-weight:700; font-size:0.88rem; line-height:1.7; }
+
+  /* ── Image ── */
+  .cv-art img { max-width:100%; border-radius:12px; margin:10px 0; box-shadow:0 4px 14px rgba(0,0,0,0.08); }
+
+  /* ── Lien ── */
+  .cv-art a { color:${color}; font-weight:700; text-decoration:underline; }
+
+  /* ── Tableau ── */
+  .cv-art table { width:100%; border-collapse:collapse; margin:16px 0; font-size:0.88rem; border-radius:12px; overflow:hidden; box-shadow:0 2px 10px rgba(0,0,0,0.06); }
+  .cv-art th { background:${color}; color:#fff; padding:10px 14px; text-align:left; font-weight:800; font-family:'Baloo 2',cursive; }
+  .cv-art td { padding:9px 14px; border-bottom:1px solid ${color}18; color:#374151; font-weight:500; }
+  .cv-art tr:nth-child(even) td { background:${color}07; }
+  .cv-art tr:last-child td { border-bottom:none; }
 `;
 
 const gBtn = (color, extra = {}) => ({
@@ -59,8 +184,17 @@ const GAME_TYPES = {
   "game-threat":    GameThreat,
   "game-network":   GameNetwork,
   "game-crypto":    GameCrypto,
+  "game-deepfake":  GameDeepfake,
+  "game-phone":     GamePhone,
+  "game-rgpd":      GameRGPD,
+  "game-iot":       GameIoT,
+  "game-social":    GameSocial,
   "game-pentest":   GamePentest,
   "game-ctf":       GameCTF,
+  "game-hacking":   GameHacking,
+  "game-webapp":    GameWebApp,
+  "game-ctf-final": GameCTFFinal,
+  "game-forensics": GameForensics,
 };
 
 const CONFETTI_PIECES = Array.from({ length: 55 }, (_, i) => ({
@@ -208,7 +342,7 @@ function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title, a
 
   const total = questions.length;
   const score = Object.values(answers).filter(a => a.isCorrect).length;
-  const passed = score >= Math.ceil(total * 0.6);
+  const passed = score / total >= 0.7;
 
   const next = useCallback(() => {
     clearInterval(ref.current);
@@ -289,83 +423,640 @@ function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title, a
 }
 
 // ── Mini-jeux (logique front-end) ──────────────────────────────
-function GameDone({ score, total, onDone, color }) {
+// renderGameResult : UI résultat affiché directement par chaque jeu.
+// onContinue = callback pour avancer (vers quiz ou fin du cours)
+// onRetry    = callback pour réessayer (reset interne du jeu)
+function renderGameResult(score, total, color, onContinue, onRetry) {
+  const passed = score >= Math.ceil(total / 2);
   return (
     <div style={{ textAlign: "center", padding: "16px 0" }}>
-      <div style={{ fontSize: "3rem", marginBottom: 8, animation: "bounce 1s ease infinite" }}>🎉</div>
-      <div style={{ fontFamily: "'Fredoka One',cursive", fontSize: "1.5rem", color, marginBottom: 6 }}>{score}/{total} Correct!</div>
-      <div style={{ fontSize: "0.85rem", color: "#666", marginBottom: 16 }}>
-        {score === total ? "🌟 Parfait! Tu es un génie!" : score >= total / 2 ? "💪 Bien joué!" : "🤗 Réessaie!"}
+      <div style={{ fontSize: "3rem", marginBottom: 8, animation: "bounce 1s ease infinite" }}>
+        {passed ? "🎉" : "😅"}
       </div>
-      <button onClick={onDone} style={gBtn(color)}>Continuer ➜</button>
+      <div style={{ fontFamily: "'Fredoka One',cursive", fontSize: "1.5rem", color: passed ? (color || "#7c3aed") : "#f59e0b", marginBottom: 6 }}>
+        {score}/{total} Correct!
+      </div>
+      <div style={{ fontSize: "0.85rem", color: "#666", marginBottom: 16 }}>
+        {score === total ? "🌟 Parfait! Tu es un génie!" : passed ? "💪 Bien joué!" : "🤗 Réessaie, tu peux faire mieux!"}
+      </div>
+      <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+        {!passed && onRetry && (
+          <button onClick={onRetry} style={gBtn("#f59e0b")}>🔄 Réessayer!</button>
+        )}
+        <button
+          onClick={onContinue}
+          style={passed
+            ? gBtn(color || "#7c3aed")
+            : { ...gBtn(color || "#7c3aed"), background: "transparent", border: `2px solid ${color || "#7c3aed"}`, color: color || "#7c3aed", boxShadow: "none" }
+          }
+        >
+          {passed ? "Continuer ➜" : "Continuer quand même"}
+        </button>
+      </div>
     </div>
   );
 }
+
+
 function GamePwd({ onDone, color }) {
   const items = [{ pw: "azerty", good: false }, { pw: "1234", good: false }, { pw: "Bl3u@Sol!", good: true }, { pw: "chat", good: false }, { pw: "M@gie7!", good: true }, { pw: "papa", good: false }];
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
-  const check = (v) => { const ok = items[step].good === v; setFb(ok ? "✅ Bien!" : "❌ Raté!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 700); };
-  if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
+  const [attempt, setAttempt] = useState(0);
+  const check = (v) => { const ok = items[step].good === v; setFb(ok ? "✅ Bien!" : "❌ Raté!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 700); };
+  const retry = () => { setStep(0); setScore(0); setDone(false); setFb(null);  setAttempt(a => a + 1); };
+  if (done) return renderGameResult(score, items.length, color, onDone, retry);
+  if (step >= items.length || !items[step]) return null;
   return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Fort ou Faible? 💪</div>{fb && <div style={{ fontSize: "1.4rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px 24px", background: `${color}18`, borderRadius: 16, border: `2px dashed ${color}`, fontSize: "1.5rem", fontWeight: 900, letterSpacing: 3, marginBottom: 14, color: "#333" }}>{items[step].pw}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#10b981")}>💪 Fort!</button><button onClick={() => check(false)} style={gBtn("#f87171")}>😬 Faible!</button></div></div>);
 }
 function GameVF({ onDone, color }) {
   const items = [{ q: "Un site dit 'Tu as gagné un iPhone!'", safe: false }, { q: "Le 🔒 apparaît dans la barre", safe: true }, { q: "Un email demande ton mot de passe", safe: false }, { q: "Tu vas sur le site de ton école", safe: true }, { q: "Un inconnu te demande ton adresse", safe: false }];
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
-  const check = (v) => { const ok = v === items[step].safe; setFb(ok ? "✅ Correct!" : "⚠️ Attention!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
-  if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
+  const [attempt, setAttempt] = useState(0);
+  const check = (v) => { const ok = v === items[step].safe; setFb(ok ? "✅ Correct!" : "⚠️ Attention!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  const retry = () => { setStep(0); setScore(0); setDone(false); setFb(null);  setAttempt(a => a + 1); };
+  if (done) return renderGameResult(score, items.length, color, onDone, retry);
+  if (step >= items.length || !items[step]) return null;
   return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Sûr ou Dangereux?</div>{fb && <div style={{ fontSize: "1.3rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px", background: `${color}15`, borderRadius: 14, border: `2px dashed ${color}`, fontSize: "0.95rem", fontWeight: 700, marginBottom: 14, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#10b981")}>✅ Sûr!</button><button onClick={() => check(false)} style={gBtn("#f87171")}>⚠️ Danger!</button></div></div>);
 }
 function GameDetective({ onDone, color }) {
-  const items = [{ q: "Quel email est suspect?", opts: ["contact@gouvernement.fr", "support@g0vernement-urgent.tk", "info@mairie.fr", "admin@finances.gouv.fr"], a: 1 }, { q: "Quelle URL est sûre?", opts: ["http://paypal-securite.com", "https://www.paypal.com", "paypal.hackme.ru", "paypal-verify.xyz"], a: 1 }, { q: "Quel message est du phishing?", opts: ["Votre commande est expédiée", "URGENT! Compte supprimé en 2h!!", "Votre abonnement se renouvelle", "Merci pour votre achat"], a: 1 }];
+  const items = [
+    { q: "Tu reçois un message méchant répété d'un camarade sur les réseaux. C'est...", opts: ["Normal, c'est juste une blague", "Du cyberharcèlement — il faut le signaler", "Ignore-le, ça va passer", "Réponds méchamment"], a: 1 },
+    { q: "Un inconnu en ligne te demande de garder votre conversation secrète. Tu...", opts: ["Acceptes, c'est ton secret", "Lui dis que tu n'as pas de secrets avec les adultes de confiance", "Le bloques sans rien dire à personne", "Lui envoies une photo pour qu'il te fasse confiance"], a: 1 },
+    { q: "Tu vois quelqu'un se faire moquer en ligne dans un groupe. Tu...", opts: ["Participes pour ne pas être exclu", "Restes silencieux, ce n'est pas ton problème", "Défends la personne ou en parles à un adulte", "Partages les moqueries à d'autres"], a: 2 },
+    { q: "Avant de publier une photo de ton ami en ligne, tu dois...", opts: ["Vérifier qu'elle est belle", "Demander sa permission", "Attendre qu'il soit en ligne", "La modifier avec un filtre"], a: 1 },
+    { q: "Quelqu'un en ligne te dit qu'il est un enfant de ton âge mais tu ne l'as jamais vu dans la vraie vie. C'est...", opts: ["Ton meilleur ami potentiel", "Un inconnu — ne partage jamais d'infos personnelles", "Quelqu'un de confiance si il est sympa", "Normal d'avoir des amis en ligne"], a: 1 },
+  ];
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
-  const check = (i) => { const ok = i === items[step].a; setFb(ok ? "🕵️ Bien vu!" : "❌ Raté!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
-  if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🕵️ {step + 1}/{items.length} — Élément suspect?</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ fontSize: "0.9rem", fontWeight: 700, marginBottom: 10, textAlign: "center" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => check(i)} style={{ padding: "9px 12px", borderRadius: 10, border: `2px solid ${color}33`, background: "#fff", textAlign: "left", cursor: "pointer", fontFamily: "monospace", fontSize: "0.82rem", fontWeight: 600, color: "#333" }}>{opt}</button>)}</div></div>);
+  const [attempt, setAttempt] = useState(0);
+  const check = (i) => { const ok = i === items[step].a; setFb(ok ? "🌟 Bien répondu!" : "💡 Réfléchis encore!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  const retry = () => { setStep(0); setScore(0); setDone(false); setFb(null);  setAttempt(a => a + 1); };
+  if (done) return renderGameResult(score, items.length, color, onDone, retry);
+  if (step >= items.length || !items[step]) return null;
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>💝 Gentillesse en ligne — {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 14, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => check(i)} style={{ padding: "9px 12px", borderRadius: 10, border: `2px solid ${color}33`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600, color: "#333" }}>{opt}</button>)}</div></div>);
 }
+
 function GameStrength({ onDone, color }) {
-  const items = [{ pw: "abc", label: "Très faible", pct: 5 }, { pw: "password", label: "Faible", pct: 15 }, { pw: "Pass123", label: "Moyen", pct: 45 }, { pw: "P@ssw0rd!2024", label: "Fort", pct: 85 }, { pw: "X#9mK@pZ!4qR", label: "Très fort", pct: 98 }];
-  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
-  const check = (i) => { const ok = i === step; setFb(ok ? "⭐ Correct!" : "💡 Pas tout à fait!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 700); };
-  if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>Quel mot de passe est "{items[step].label}"?</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items.map((item, i) => <button key={i} onClick={() => check(i)} style={{ padding: "9px 14px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}><div style={{ flex: 1, height: 7, background: "#f0f0f0", borderRadius: 99, overflow: "hidden" }}><div style={{ width: `${item.pct}%`, height: "100%", background: `linear-gradient(90deg,#f87171,${color})`, borderRadius: 99 }} /></div><code style={{ fontSize: "0.8rem", color: "#555", minWidth: 100 }}>{item.pw}</code></button>)}</div></div>);
+  const rounds = [
+    {
+      instruction: "Remets les étapes dans le bon ordre pour sécuriser ton profil Instagram 🔒",
+      items: [
+        { id: "a", text: "📱 Ouvrir l'application Instagram" },
+        { id: "b", text: "🔍 Aller dans Paramètres > Confidentialité" },
+        { id: "c", text: "🔒 Passer le compte en mode Privé" },
+        { id: "d", text: "👥 Vérifier et supprimer les abonnés suspects" },
+        { id: "e", text: "✅ Confirmer et quitter les paramètres" },
+      ],
+      correct: ["a", "b", "c", "d", "e"],
+    },
+    {
+      instruction: "Ordonne les étapes pour signaler un faux profil 🚨",
+      items: [
+        { id: "a", text: "📋 Choisir la raison : Faux compte" },
+        { id: "b", text: "📤 Envoyer le signalement" },
+        { id: "c", text: "👆 Aller sur le profil suspect" },
+        { id: "d", text: "⋮ Appuyer sur les 3 points (menu)" },
+        { id: "e", text: "🚩 Appuyer sur Signaler" },
+      ],
+      correct: ["c", "d", "e", "a", "b"],
+    },
+    {
+      instruction: "Dans quel ordre dois-tu réagir si un inconnu te contacte en ligne ? 🛡️",
+      items: [
+        { id: "a", text: "🚫 Ne jamais donner ton adresse ou numéro" },
+        { id: "b", text: "🔍 Vérifier son profil (peu de photos, compte récent ?)" },
+        { id: "c", text: "👨‍👩‍👧 En parler à un adulte de confiance si ça inquiète" },
+        { id: "d", text: "🚨 Signaler et bloquer si comportement suspect" },
+        { id: "e", text: "📵 Ne pas répondre aux demandes de secret" },
+      ],
+      correct: ["b", "a", "e", "d", "c"],
+    },
+  ];
+
+  const [round, setRound] = useState(0);
+  const [order, setOrder] = useState(() => [...rounds[0].items].sort(() => Math.random() - 0.5));
+  const [checked, setChecked] = useState(false);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+  const [fb, setFb] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const move = (i, dir) => {
+    if (checked) return;
+    const next = [...order];
+    const j = i + dir;
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    setOrder(next);
+  };
+
+  const check = () => {
+    const correct = rounds[round].correct;
+    const ok = order.every((it, i) => it.id === correct[i]);
+    setFb(ok ? "🎯 Parfait ! Bon ordre !" : "❌ Pas tout à fait… voici l'ordre correct.");
+    if (ok) setScore(s => s + 1);
+    setChecked(true);
+  };
+
+  const nextRound = () => {
+    const nextR = round + 1;
+    if (nextR >= rounds.length) { setDone(true); return; }
+    setRound(nextR);
+    setOrder([...rounds[nextR].items].sort(() => Math.random() - 0.5));
+    setChecked(false);
+    setFb(null);
+  };
+
+  if (done) return renderGameResult(score, rounds.length, color, onDone, null);
+  if (round >= rounds.length || !rounds[round]) return null;
+
+  const correctOrder = rounds[round].correct.map(id => rounds[round].items.find(it => it.id === id));
+
+  return (
+    <div>
+      <div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 8, textAlign: "center" }}>📋 Remettre dans l'ordre — {round + 1}/{rounds.length}</div>
+      <div style={{ padding: "9px 12px", borderRadius: 11, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.83rem", fontWeight: 700, marginBottom: 10, color: "#333" }}>{rounds[round].instruction}</div>
+      {!checked ? (
+        <>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+            {order.map((it, i) => (
+              <div key={it.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{i + 1}</span>
+                <div style={{ flex: 1, padding: "8px 11px", borderRadius: 9, background: "#fff", border: `2px solid ${color}44`, fontSize: "0.83rem", fontWeight: 600, color: "#333" }}>{it.text}</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <button onClick={() => move(i, -1)} disabled={i === 0} style={{ width: 24, height: 24, border: `1px solid ${color}55`, borderRadius: 6, background: i === 0 ? "#eee" : `${color}22`, cursor: i === 0 ? "default" : "pointer", fontSize: "0.7rem", color }}>▲</button>
+                  <button onClick={() => move(i, 1)} disabled={i === order.length - 1} style={{ width: 24, height: 24, border: `1px solid ${color}55`, borderRadius: 6, background: i === order.length - 1 ? "#eee" : `${color}22`, cursor: i === order.length - 1 ? "default" : "pointer", fontSize: "0.7rem", color }}>▼</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button onClick={check} style={{ ...gBtn(color), width: "100%" }}>✅ Vérifier l'ordre</button>
+        </>
+      ) : (
+        <div>
+          {fb && <div style={{ textAlign: "center", fontSize: "1rem", marginBottom: 8, fontWeight: 700, color: fb.startsWith("🎯") ? "#10b981" : "#f59e0b" }}>{fb}</div>}
+          {!fb?.startsWith("🎯") && (
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#888", marginBottom: 5, textTransform: "uppercase" }}>✅ Bon ordre :</div>
+              {correctOrder.map((it, i) => (
+                <div key={it.id} style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 3, padding: "6px 10px", borderRadius: 8, background: "#f0fff8", border: "1px solid #10b98155" }}>
+                  <span style={{ width: 20, height: 20, borderRadius: "50%", background: "#10b981", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.68rem", fontWeight: 700, flexShrink: 0 }}>{i + 1}</span>
+                  <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#065f46" }}>{it.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <button onClick={nextRound} style={{ ...gBtn(color), width: "100%" }}>{round + 1 < rounds.length ? "Suivant ➜" : "Terminer 🏁"}</button>
+        </div>
+      )}
+    </div>
+  );
 }
+
 function GameThreat({ onDone, color }) {
   const items = [{ s: "Tu reçois un jeu gratuit par email d'un inconnu", danger: true }, { s: "Tu visites le site officiel de YouTube", danger: false }, { s: "Une clé USB trouvée dans la rue", danger: true }, { s: "Tu updates Windows depuis les paramètres", danger: false }];
   const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
-  const check = (v) => { const ok = v === items[step].danger; setFb(ok ? "🛡️ Bon réflexe!" : "💡 Attention!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
-  if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
+  const [attempt, setAttempt] = useState(0);
+  const check = (v) => { const ok = v === items[step].danger; setFb(ok ? "🛡️ Bon réflexe!" : "💡 Attention!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  if (done) return renderGameResult(score, items.length, color, onDone, null);
+  if (step >= items.length || !items[step]) return null;
   return (<div style={{ textAlign: "center" }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10 }}>{step + 1}/{items.length} — Dangereux ou OK?</div>{fb && <div style={{ fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "14px", background: `${color}15`, borderRadius: 14, border: `2px dashed ${color}`, fontSize: "0.95rem", fontWeight: 700, marginBottom: 14, lineHeight: 1.5, color: "#333" }}>{items[step].s}</div><div style={{ display: "flex", gap: 10, justifyContent: "center" }}><button onClick={() => check(true)} style={gBtn("#f87171")}>⚠️ DANGER!</button><button onClick={() => check(false)} style={gBtn("#10b981")}>✅ C'est OK</button></div></div>);
 }
 function GameNetwork({ onDone, color }) {
-  const tools = [{ id: "fw", name: "Firewall 🔥", cost: 2, val: 40 }, { id: "av", name: "Antivirus 🛡️", cost: 1, val: 25 }, { id: "vpn", name: "VPN 🔒", cost: 1, val: 20 }, { id: "ids", name: "IDS/IPS 🔍", cost: 2, val: 35 }, { id: "2fa", name: "2FA 📱", cost: 1, val: 30 }];
-  const [budget, setBudget] = useState(5); const [owned, setOwned] = useState([]); const [result, setResult] = useState(null);
-  const total = owned.reduce((s, d) => s + d.val, 0);
-  const add = (t) => { if (budget < t.cost || owned.find(o => o.id === t.id)) return; setBudget(b => b - t.cost); setOwned(p => [...p, t]); };
-  const sim = () => setResult(total >= 70 ? "defended" : "breached");
-  if (result) return (<div style={{ textAlign: "center", padding: "10px 0" }}><div style={{ fontSize: "2.5rem", marginBottom: 8 }}>{result === "defended" ? "🏆" : "💥"}</div><div style={{ fontSize: "1.1rem", fontWeight: 900, color: result === "defended" ? color : "#f87171", marginBottom: 8 }}>{result === "defended" ? "RÉSEAU DÉFENDU! 🎉" : "Réseau compromis... 😢"}</div><div style={{ fontSize: "0.82rem", color: "#666", marginBottom: 14 }}>{result === "defended" ? "Firewall + IDS est essentiel!" : "Un Firewall est INDISPENSABLE!"}</div><button onClick={onDone} style={gBtn(color)}>Continuer ➜</button></div>);
-  return (<div><div style={{ fontSize: "0.82rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>💰 Budget: {budget} pts — Choisis tes défenses!</div><div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 7, marginBottom: 12 }}>{tools.map(t => { const o = owned.find(x => x.id === t.id); return (<button key={t.id} onClick={() => add(t)} disabled={!!o || budget < t.cost} style={{ padding: "9px", borderRadius: 10, border: `2px solid ${o ? "#10b981" : color}44`, background: o ? "#f0fff8" : "#fff", cursor: o || budget < t.cost ? "not-allowed" : "pointer", opacity: budget < t.cost && !o ? 0.5 : 1, fontSize: "0.82rem", fontWeight: 700, color: o ? "#10b981" : "#555" }}><div>{t.name}</div><div style={{ fontSize: "0.7rem", color: o ? "#10b981" : "#999" }}>{o ? "✓ Installé" : `${t.cost} pts`}</div></button>); })}</div>{owned.length > 0 && <div style={{ height: 8, background: "#f0f0f0", borderRadius: 99, overflow: "hidden", marginBottom: 10 }}><div style={{ width: `${Math.min(total, 100)}%`, height: "100%", background: `linear-gradient(90deg,#f87171,${color})`, borderRadius: 99, transition: "width 0.3s" }} /></div>}<button onClick={sim} disabled={owned.length === 0} style={{ ...gBtn(color), width: "100%", opacity: owned.length === 0 ? 0.5 : 1 }}>⚡ Lancer la Simulation!</button></div>);
+  const networks = [
+    { name: "FREE_WIFI_GARE", lock: false, strength: 5, verdict: "danger", explain: "🚨 Réseau ouvert sans mot de passe dans un lieu public = piège classique. N'importe qui peut intercepter tes données !" },
+    { name: "FreeWiFi", lock: false, strength: 4, verdict: "danger", explain: "⚠️ Réseau public sans chiffrement. Évite les connexions sensibles (banque, email) dessus." },
+    { name: "Livebox-3A7F", lock: true, strength: 3, verdict: "safe", explain: "✅ Réseau privé avec mot de passe (WPA2). Probablement une box perso — bien plus sûr qu'un WiFi ouvert !" },
+    { name: "McD0nalds_WiFi", lock: false, strength: 5, verdict: "danger", explain: "🚨 Le '0' à la place du 'o' est un signe d'evil twin — un faux réseau qui imite un vrai pour t'espionner !" },
+    { name: "iPhone de Marc", lock: true, strength: 2, verdict: "safe", explain: "✅ Partage de connexion personnel protégé par mot de passe. Bien plus sûr qu'un WiFi public ouvert." },
+    { name: "HOTEL_GRATUIT_5G", lock: false, strength: 5, verdict: "danger", explain: "🚨 Réseau hôtel ouvert et non chiffré. Utilise un VPN ou tes données mobiles pour toute connexion sensible !" },
+  ];
+
+  const [step, setStep] = useState(0);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+  const [chosen, setChosen] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const choose = (verdict) => {
+    if (chosen) return;
+    const ok = verdict === networks[step].verdict;
+    if (ok) setScore(s => s + 1);
+    setChosen(verdict);
+    setTimeout(() => { setChosen(null); if (step + 1 >= networks.length) setDone(true); else setStep(s => s + 1); }, 2200);
+  };
+
+  if (done) return renderGameResult(score, networks.length, color, onDone, null);
+  if (step >= networks.length || !networks[step]) return null;
+  const net = networks[step];
+  return (
+    <div>
+      <div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>📶 Simulateur WiFi — Réseau {step + 1}/{networks.length}</div>
+      <div style={{ borderRadius: 14, background: "#1c1c1e", padding: "14px", marginBottom: 12, boxShadow: "0 4px 20px rgba(0,0,0,0.3)" }}>
+        <div style={{ fontSize: "0.62rem", color: "#666", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.08em" }}>Réseaux WiFi disponibles</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, background: "#2c2c2e", border: `2px solid ${color}66` }}>
+          <div style={{ fontSize: "1.3rem" }}>{net.strength > 3 ? "📶" : "📶"}</div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "#fff", fontFamily: "monospace" }}>{net.name}</div>
+            <div style={{ fontSize: "0.66rem", color: net.lock ? "#34d399" : "#f87171", marginTop: 2 }}>{net.lock ? "🔒 Sécurisé (WPA2)" : "🔓 Ouvert — aucun mot de passe"}</div>
+          </div>
+          <div style={{ fontSize: "0.75rem", color: "#555" }}>{"▂▄▆█".slice(0, net.strength > 3 ? 4 : net.strength > 2 ? 3 : 2)}</div>
+        </div>
+      </div>
+      {chosen ? (
+        <div style={{ padding: "12px 14px", borderRadius: 12, background: chosen === net.verdict ? "#f0fff8" : "#fff1f1", border: `2px solid ${chosen === net.verdict ? "#10b981" : "#f87171"}`, fontSize: "0.83rem", fontWeight: 600, color: chosen === net.verdict ? "#065f46" : "#991b1b", lineHeight: 1.5 }}>
+          {net.explain}
+        </div>
+      ) : (
+        <>
+          <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#333", marginBottom: 10, textAlign: "center" }}>🤔 Ce réseau est-il sûr à utiliser ?</div>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button onClick={() => choose("safe")} style={{ flex: 1, ...gBtn("#10b981"), fontSize: "0.9rem" }}>✅ Sûr</button>
+            <button onClick={() => choose("danger")} style={{ flex: 1, ...gBtn("#ef4444"), fontSize: "0.9rem" }}>🚨 Dangereux</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
+function GamePhone({ onDone, color }) {
+  const items = [
+    { q: "📱 Une nouvelle app de jeu te demande l'accès à tes CONTACTS et ton MICRO. Tu...", opts: ["Acceptes tout, l'app ne marchera pas sinon", "Refuses les 2 — un jeu n'a pas besoin de ça", "Acceptes seulement le micro", "Donnes accès à tout pour jouer vite"], a: 1, emoji: "🔐" },
+    { q: "📶 Tu es dans un café et tu veux payer en ligne. Le WiFi gratuit est disponible. Tu...", opts: ["Te connectes au WiFi, c'est pratique !", "Utilises tes données mobiles (4G/5G) pour les paiements", "Demandes le mot de passe WiFi au serveur", "Restes sur WiFi mais tapes vite"], a: 1, emoji: "⚠️" },
+    { q: "🔒 Ton téléphone ne se verrouille jamais automatiquement. Le risque c'est...", opts: ["Aucun risque, tu surveilles ton téléphone", "N'importe qui peut accéder à tout si tu le perds", "La batterie se vide plus vite", "Les apps se ferment toutes seules"], a: 1, emoji: "🛡️" },
+    { q: "🔄 Ton téléphone te demande une mise à jour du système. Tu...", opts: ["La refuses, ça prend trop de temps", "La reportes à l'infini", "L'installes — les mises à jour corrigent des failles de sécurité", "Désactives les mises à jour automatiques"], a: 2, emoji: "✅" },
+    { q: "📍 Une app météo demande ta localisation EN PERMANENCE. Tu...", opts: ["Acceptes, elle a besoin de savoir où tu es", "Choisis 'Seulement pendant l'utilisation'", "Lui donnes ta localisation exacte", "Ignores la demande"], a: 1, emoji: "🗺️" },
+    { q: "🌐 Tu te connectes à un WiFi nommé 'Free_WiFi_PARIS' dans le métro. C'est peut-être...", opts: ["Le WiFi officiel de la RATP, c'est sûr", "Un faux point d'accès (evil twin) créé par un pirate", "Le WiFi de tes voisins du métro", "Une offre de Free Mobile"], a: 1, emoji: "🎭" },
+  ];
+  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "📱 Bon réflexe!" : "⚠️ Danger pour ton téléphone!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  if (done) return renderGameResult(score, items.length, color, onDone, null);
+  if (step >= items.length || !items[step]) return null;
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>📱 Sécurise ton Smartphone ! — {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 14, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}><span style={{ fontSize: "1.3rem", marginRight: 6 }}>{items[step].emoji}</span>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A","B","C","D"][i]}</span>{opt}</button>)}</div></div>);
+}
+
+function GameRGPD({ onDone, color }) {
+  const questions = [
+    { sentence: "Le RGPD s'applique à toute entreprise qui traite des données de personnes dans l'Union ___.", blank: "Européenne", opts: ["Américaine", "Européenne", "Asiatique", "Française"] },
+    { sentence: "Tu as le droit de demander la ___ de tes données personnelles (droit à l'oubli).", blank: "suppression", opts: ["publication", "suppression", "copie", "vente"] },
+    { sentence: "Le consentement RGPD doit être ___ : une case pré-cochée n'est pas valide.", blank: "explicite", opts: ["implicite", "explicite", "optionnel", "commercial"] },
+    { sentence: "En cas de violation de données, l'entreprise doit notifier la ___ dans les 72 heures.", blank: "CNIL", opts: ["police", "CNIL", "mairie", "banque"] },
+    { sentence: "Le délégué à la protection des données s'appelle le ___.", blank: "DPO", opts: ["CEO", "DPO", "RGPD", "CNIL"] },
+    { sentence: "Une entreprise qui viole le RGPD risque jusqu'à 4% de son chiffre d'affaires ou ___ millions d'euros.", blank: "20", opts: ["5", "20", "100", "1"] },
+  ];
+
+  const [step, setStep] = useState(0);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+  const [fb, setFb] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [shuffled, setShuffled] = useState(() => [...questions[0].opts].sort(() => Math.random() - 0.5));
+
+  const pick = (opt) => {
+    if (fb !== null) return;
+    const ok = opt === questions[step].blank;
+    setFb(ok ? "✅ Correct !" : `❌ La bonne réponse : ${questions[step].blank}`);
+    setSelected(opt);
+    if (ok) setScore(s => s + 1);
+    setTimeout(() => {
+      const next = step + 1;
+      setFb(null); setSelected(null);
+      if (next >= questions.length) setDone(true);
+      else { setStep(next); setShuffled([...questions[next].opts].sort(() => Math.random() - 0.5)); }
+    }, 1300);
+  };
+
+  if (done) return renderGameResult(score, questions.length, color, onDone, null);
+  if (step >= questions.length || !questions[step]) return null;
+  const q = questions[step];
+  return (
+    <div>
+      <div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>📜 Complète sur le RGPD — {step + 1}/{questions.length}</div>
+      <div style={{ padding: "14px 16px", borderRadius: 14, background: `${color}12`, border: `2px dashed ${color}`, marginBottom: 14, lineHeight: 1.9, fontSize: "0.9rem", color: "#333", fontWeight: 600 }}>
+        {q.sentence.replace("___", "")}
+        <span style={{ display: "inline-block", minWidth: 90, borderBottom: `2.5px solid ${color}`, textAlign: "center", marginLeft: 4, fontFamily: "monospace", fontWeight: 900, color: selected === q.blank ? "#10b981" : selected ? "#ef4444" : color, transition: "color 0.2s" }}>
+          {selected || "  ___  "}
+        </span>
+      </div>
+      {fb && <div style={{ textAlign: "center", fontSize: "0.95rem", marginBottom: 8, fontWeight: 700, color: fb.startsWith("✅") ? "#10b981" : "#ef4444" }}>{fb}</div>}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        {shuffled.map((opt, i) => (
+          <button key={i} onClick={() => pick(opt)} disabled={!!selected}
+            style={{ padding: "11px 10px", borderRadius: 10, border: `2px solid ${selected === opt ? (opt === q.blank ? "#10b981" : "#f87171") : `${color}44`}`, background: selected === opt ? (opt === q.blank ? "#f0fff8" : "#fff1f1") : "#fff", cursor: selected ? "default" : "pointer", fontSize: "0.9rem", fontWeight: 700, color: selected === opt ? (opt === q.blank ? "#065f46" : "#991b1b") : "#444", textAlign: "center", transition: "all 0.15s" }}>
+            {opt}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GameIoT({ onDone, color }) {
+  const allItems = [
+    { id: 1, text: "Changer le mot de passe par défaut du routeur 📡", label: "safe" },
+    { id: 2, text: "Utiliser 'admin/1234' sur ta caméra connectée 📷", label: "risky" },
+    { id: 3, text: "Mettre à jour le firmware de ta box régulièrement 🔄", label: "safe" },
+    { id: 4, text: "Connecter tous tes objets IoT au réseau de ton PC 💻", label: "risky" },
+    { id: 5, text: "Créer un réseau WiFi séparé (invité) pour l'IoT 🛡️", label: "safe" },
+    { id: 6, text: "Laisser le port d'administration ouvert sur Internet 🌐", label: "risky" },
+    { id: 7, text: "Désactiver le micro de l'assistant vocal quand inutilisé 🔇", label: "safe" },
+    { id: 8, text: "Acheter une ampoule connectée sans mises à jour depuis 3 ans 💡", label: "risky" },
+  ];
+
+  const [classified, setClassified] = useState({});
+  const [submitted, setSubmitted] = useState(false);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  const classify = (id, label) => {
+    if (submitted) return;
+    setClassified(c => ({ ...c, [id]: label }));
+  };
+
+  const submit = () => {
+    let s = 0;
+    allItems.forEach(it => { if (classified[it.id] === it.label) s++; });
+    setScore(s);
+    setSubmitted(true);
+    setTimeout(() => setDone(true), 3500);
+  };
+
+  if (done) return renderGameResult(score, allItems.length, color, onDone, () => { setClassified({}); setSubmitted(false); setScore(0); setDone(false); });
+
+  return (
+    <div>
+      <div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 8, textAlign: "center" }}>🔌 Glisser-Classer IoT</div>
+      <div style={{ padding: "8px 12px", borderRadius: 10, background: `${color}12`, border: `1px dashed ${color}`, fontSize: "0.78rem", fontWeight: 600, color: "#555", marginBottom: 10 }}>
+        🏠 Classe chaque pratique : Sûre ✅ ou Risquée 🚨 ?
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 12 }}>
+        {allItems.map(it => {
+          const chosen = classified[it.id];
+          const correct = it.label;
+          return (
+            <div key={it.id} style={{ borderRadius: 10, background: submitted ? (chosen === correct ? "#f0fff8" : "#fff1f1") : "#fff", border: `2px solid ${submitted ? (chosen === correct ? "#10b981" : "#f87171") : (chosen ? color : "#e0e8ff")}`, padding: "8px 10px", transition: "all 0.2s" }}>
+              <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#333", marginBottom: 6 }}>{it.text}</div>
+              {!submitted ? (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button onClick={() => classify(it.id, "safe")} style={{ flex: 1, padding: "5px 8px", borderRadius: 7, border: `2px solid ${chosen === "safe" ? "#10b981" : "#10b98144"}`, background: chosen === "safe" ? "#10b98122" : "transparent", fontSize: "0.73rem", fontWeight: 700, color: chosen === "safe" ? "#065f46" : "#10b981", cursor: "pointer" }}>✅ Sûre</button>
+                  <button onClick={() => classify(it.id, "risky")} style={{ flex: 1, padding: "5px 8px", borderRadius: 7, border: `2px solid ${chosen === "risky" ? "#ef4444" : "#ef444444"}`, background: chosen === "risky" ? "#ef444422" : "transparent", fontSize: "0.73rem", fontWeight: 700, color: chosen === "risky" ? "#991b1b" : "#ef4444", cursor: "pointer" }}>🚨 Risquée</button>
+                </div>
+              ) : (
+                <div style={{ fontSize: "0.73rem", fontWeight: 700, color: chosen === correct ? "#065f46" : "#991b1b" }}>
+                  {chosen === correct ? `✅ Correct — ${correct === "safe" ? "Sûre" : "Risquée"}` : `❌ C'était ${correct === "safe" ? "Sûre ✅" : "Risquée 🚨"}`}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {!submitted ? (
+        <button onClick={submit} disabled={Object.keys(classified).length < allItems.length}
+          style={{ ...gBtn(Object.keys(classified).length < allItems.length ? "#aaa" : color), width: "100%", opacity: Object.keys(classified).length < allItems.length ? 0.5 : 1 }}>
+          {Object.keys(classified).length < allItems.length ? `Classe tout (${Object.keys(classified).length}/${allItems.length})` : "✅ Valider mes réponses"}
+        </button>
+      ) : (
+        <div style={{ textAlign: "center", padding: "10px", borderRadius: 12, background: `${color}15`, fontSize: "0.95rem", fontWeight: 700, color }}>
+          {score}/{allItems.length} {score >= 7 ? "🏆 Expert IoT !" : score >= 5 ? "👍 Pas mal !" : "💡 Révise les bonnes pratiques !"}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GameSocial({ onDone, color }) {
+  const items = [
+    { q: "📞 Quelqu'un appelle en se présentant comme le 'support IT' et demande ton mot de passe pour 'vérifier ton compte'. Tu...", opts: ["Donnes ton mot de passe, c'est le support IT", "Raccroches — le vrai support ne demande JAMAIS un mot de passe", "Donnes un faux mot de passe", "Demandes son badge par email"], a: 1, emoji: "🎭" },
+    { q: "📧 Tu reçois un email URGENT de ton 'PDG' demandant un virement secret. Tu...", opts: ["Fais le virement, le boss a toujours raison", "Rappelles ton PDG sur son numéro CONNU pour vérifier", "Réponds à l'email pour confirmer", "Attends le lendemain"], a: 1, emoji: "⚠️" },
+    { q: "🎁 Un inconnu t'offre quelque chose de valeur avant de te demander une faveur. C'est le levier...", opts: ["De l'urgence", "De la réciprocité — tu te sens obligé de rendre la pareille", "De la sympathie", "De l'autorité"], a: 1, emoji: "🔄" },
+    { q: "⏰ Un message dit 'DERNIÈRE CHANCE — offre expire dans 10 minutes !'. Ce levier s'appelle...", opts: ["La sympathie", "La preuve sociale", "L'urgence — ça court-circuite ta réflexion rationnelle", "La réciprocité"], a: 2, emoji: "🚨" },
+    { q: "🔍 Avant de lancer une attaque d'ingénierie sociale, les pirates font de l'OSINT. C'est...", opts: ["Un outil de chiffrement avancé", "La collecte de renseignements depuis sources publiques (réseaux sociaux, LinkedIn...)", "Une technique de hacking réseau", "Un logiciel de phishing automatique"], a: 1, emoji: "🕵️" },
+    { q: "🛡️ La meilleure défense contre l'ingénierie sociale c'est...", opts: ["Un antivirus très puissant", "Vérifier TOUJOURS via un canal indépendant avant toute action sensible", "Ne jamais répondre aux emails", "Changer son mot de passe chaque semaine"], a: 1, emoji: "🎯" },
+  ];
+  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "🧠 Tu résistes à la manipulation!" : "❌ Le pirate t'aurait manipulé!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  if (done) return renderGameResult(score, items.length, color, onDone, null);
+  if (step >= items.length || !items[step]) return null;
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🎭 Simulateur d'Ingénierie Sociale — {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 14, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}><span style={{ fontSize: "1.3rem", marginRight: 6 }}>{items[step].emoji}</span>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A","B","C","D"][i]}</span>{opt}</button>)}</div></div>);
+}
+
+function GameDeepfake({ onDone, color }) {
+  const items = [
+    { q: "📸 Une photo montre une célébrité dans une situation choquante. Les mains ont 6 doigts et l'arrière-plan est flou. C'est probablement...", opts: ["Une vraie photo, les célébrités sont étranges", "Un deepfake — les mains déformées sont un indice clé", "Une photo mal cadrée", "Un filtre Instagram"], a: 1, emoji: "🤖" },
+    { q: "🎬 Tu reçois une vidéo virale d'un président disant des choses très choquantes. Avant de la partager, tu dois...", opts: ["La partager tout de suite, c'est incroyable!", "Vérifier sur des sites d'info officiels si c'est vrai", "La croire car c'est une vidéo", "L'envoyer à tous tes amis"], a: 1, emoji: "🔍" },
+    { q: "🤖 Un deepfake c'est...", opts: ["Un jeu vidéo très difficile", "Une vidéo ou image truquée par l'IA montrant quelqu'un faire des choses fausses", "Un virus informatique", "Un type de phishing"], a: 1, emoji: "🎭" },
+    { q: "📱 Comment repérer un deepfake ? Quel indice est LE PLUS fiable ?", opts: ["La qualité vidéo trop bonne", "Mains déformées, bords du visage flous, dents bizarres", "La durée de la vidéo", "Le nombre de vues"], a: 1, emoji: "🕵️" },
+    { q: "🌐 Tu vois une image IA générée montrant une fausse catastrophe naturelle. Que faire ?", opts: ["La partager pour alerter le monde", "Chercher sur des sites d'info fiables avant de partager", "La croire car elle est réaliste", "Ignorer toutes les images désormais"], a: 1, emoji: "⚡" },
+    { q: "💡 Quelle affirmation sur les deepfakes est VRAIE ?", opts: ["Les deepfakes sont toujours faciles à repérer", "L'IA peut générer des fausses vidéos très réalistes de vraies personnes", "Seuls les gouvernements peuvent créer des deepfakes", "Les deepfakes n'existent que depuis 2024"], a: 1, emoji: "🧠" },
+  ];
+  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "🕵️ Bien détecté!" : "⚠️ L'IA t'aurait eu!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  if (done) return renderGameResult(score, items.length, color, onDone, null);
+  if (step >= items.length || !items[step]) return null;
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🤖 Vrai ou Deepfake ? — {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.2rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 14, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}><span style={{ fontSize: "1.3rem", marginRight: 6 }}>{items[step].emoji}</span>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A","B","C","D"][i]}</span>{opt}</button>)}</div></div>);
+}
+
 function GameCrypto({ onDone, color }) {
-  const msgs = [{ c: "KHOOR", a: "HELLO" }, { c: "PHHW", a: "MEET" }, { c: "FIBA", a: "EHAZ" }];
-  const [step, setStep] = useState(0); const [val, setVal] = useState(""); const [fb, setFb] = useState(null); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [tries, setTries] = useState(0);
-  const check = () => { const ok = val.toUpperCase() === msgs[step].a; if (ok) { setFb("🔓 Déchiffré!"); setScore(s => s + 1); setTries(0); setTimeout(() => { setFb(null); setVal(""); if (step + 1 >= msgs.length) setDone(true); else setStep(s => s + 1); }, 700); } else { const newTries = tries + 1; setTries(newTries); if (newTries >= 3) { setFb("💡 Bonne réponse: " + msgs[step].a); setTimeout(() => { setFb(null); setVal(""); setTries(0); if (step + 1 >= msgs.length) setDone(true); else setStep(s => s + 1); }, 1800); } else { setFb("❌ Essaie encore... (" + (3 - newTries) + " essai(s) restant)"); setTimeout(() => setFb(null), 1200); } } };
-  if (done) return <GameDone score={score} total={msgs.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ textAlign: "center", marginBottom: 10 }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 6 }}>{step + 1}/{msgs.length} — César +3</div><div style={{ fontFamily: "monospace", fontSize: "2rem", fontWeight: 900, color, letterSpacing: "0.3em", padding: "12px", background: `${color}15`, borderRadius: 12, border: `2px solid ${color}44`, color: "#333" }}>{msgs[step].c}</div></div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", gap: 8 }}><input value={val} onChange={e => setVal(e.target.value.toUpperCase())} onKeyDown={e => e.key === "Enter" && check()} placeholder="Tape ta réponse..." style={{ flex: 1, padding: "10px 14px", borderRadius: 10, border: `2px solid ${color}55`, fontSize: "0.9rem", fontFamily: "monospace", outline: "none", background: "#fff", color: "#333" }} /><button onClick={check} style={gBtn(color)}>OK ➜</button></div></div>);
+  const challenges = [
+    { label: "🔤 César +3 — Déchiffre :", clue: "FRGH", answer: "CODE", hint: "Recule chaque lettre de 3 positions (F→C, R→O…)" },
+    { label: "🔤 César +3 — Déchiffre :", clue: "VHFUHW", answer: "SECRET", hint: "V→S, H→E, F→C, U→R, H→E, W→T" },
+    { label: "📻 Morse — Déchiffre :", clue: "... --- ...", answer: "SOS", hint: "3 points = S · 3 tirets = O · 3 points = S" },
+    { label: "🔄 ROT13 — Déchiffre :", clue: "FRPHEVGR", answer: "SECURITE", hint: "Chaque lettre avance de 13 positions dans l'alphabet" },
+    { label: "🔢 Hexadécimal → Chiffre :", clue: "0x41 = ?  (en décimal)", answer: "65", hint: "4×16 + 1 = 65 (et c'est aussi le code ASCII de 'A')" },
+  ];
+
+  const [step, setStep] = useState(0);
+  const [val, setVal] = useState("");
+  const [fb, setFb] = useState(null);
+  const scoreRef = React.useRef(0); // useRef pour capturer la vraie valeur dans setTimeout
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+  const [hint, setHint] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [attempt, setAttempt] = useState(0); // clé unique pour forcer remontage de GameDone
+
+  const check = () => {
+    const ok = val.trim().toUpperCase() === challenges[step].answer.toUpperCase();
+    if (ok) {
+      scoreRef.current += 1;
+      setScore(scoreRef.current); setFb("🔓 Déchiffré !"); setTries(0);
+      setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= challenges.length) setDone(true); else setStep(s => s + 1); }, 900);
+    } else {
+      const t = tries + 1; setTries(t);
+      if (t >= 3) { setFb("💡 Réponse : " + challenges[step].answer); setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= challenges.length) setDone(true); else setStep(s => s + 1); }, 1800); }
+      else { setFb(`❌ Essaie encore (${3 - t} essai${3 - t > 1 ? "s" : ""} restant)`); setTimeout(() => setFb(null), 1200); }
+    }
+  };
+
+  const retry = () => { setStep(0); scoreRef.current = 0; setScore(0); setDone(false); setFb(null); setVal(""); setHint(false); setTries(0); setAttempt(a => a + 1); };
+  if (done) return renderGameResult(score, challenges.length, color, onDone, retry);
+  if (step >= challenges.length || !challenges[step]) return null;
+  const ch = challenges[step];
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+        <span style={{ fontSize: "0.8rem", fontWeight: 700, color }}>{ch.label}</span>
+        <span style={{ fontSize: "0.75rem", color: "#999" }}>{step + 1}/{challenges.length}</span>
+      </div>
+      <div style={{ fontFamily: "monospace", fontSize: "1.7rem", fontWeight: 900, letterSpacing: "0.22em", padding: "14px", background: `${color}15`, borderRadius: 12, border: `2px solid ${color}44`, marginBottom: 10, textAlign: "center", color: "#333" }}>{ch.clue}</div>
+      {fb && <div style={{ textAlign: "center", fontSize: "1rem", marginBottom: 8, fontWeight: 700 }}>{fb}</div>}
+      <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+        <input value={val} onChange={e => setVal(e.target.value.toUpperCase())} onKeyDown={e => e.key === "Enter" && check()} placeholder="Ta réponse..." style={{ flex: 1, padding: "9px 12px", borderRadius: 9, border: `2px solid ${color}55`, fontSize: "0.88rem", fontFamily: "monospace", outline: "none", background: "#fff", color: "#333" }} />
+        <button onClick={check} style={gBtn(color)}>OK ➜</button>
+      </div>
+      <button onClick={() => setHint(!hint)} style={{ padding: "4px 10px", borderRadius: 6, border: `1px solid ${color}44`, background: "transparent", color: "#999", fontSize: "0.72rem", cursor: "pointer" }}>💡 {hint ? "Cacher" : "Indice"}</button>
+      {hint && <div style={{ marginTop: 6, padding: "7px 10px", borderRadius: 7, background: `${color}15`, border: `1px solid ${color}44`, fontSize: "0.75rem", color }}>{ch.hint}</div>}
+    </div>
+  );
 }
 function GamePentest({ onDone, color }) {
-  const items = [{ q: "Un client te demande de tester son site. 1ère chose?", opts: ["Scanner immédiatement", "Obtenir l'autorisation écrite", "Utiliser un proxy", "Chercher sur Google"], a: 1 }, { q: "Tu trouves une faille SQL. Tu...", opts: ["Exploites la faille", "Informes et aides à corriger", "Vends l'info", "Ignores"], a: 1 }, { q: "Phase FINALE d'un pentest?", opts: ["L'attaque", "Le rapport détaillé", "La reconnaissance", "La pause"], a: 1 }];
-  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
-  const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "✅ Bonne décision!" : "⚠️ L'éthique d'abord!"); if (ok) setScore(s => s + 1); setTimeout(() => { setFb(null); if (step + 1 >= items.length) setDone(true); else setStep(s => s + 1); }, 800); };
-  if (done) return <GameDone score={score} total={items.length} onDone={onDone} color={color} />;
-  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🎯 Scénario {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 12, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A", "B", "C", "D"][i]}</span>{opt}</button>)}</div></div>);
+  const scenarios = [
+    {
+      email: { from: "support@paypa1-securite.net", subject: "⚠️ Votre compte PayPal suspendu !", body: "Bonjour, votre compte a été compromis. Cliquez ICI pour le réactiver dans les 24h sinon il sera supprimé définitivement." },
+      q: "Que remarques-tu dans cet email ?",
+      opts: ["L'email vient vraiment de PayPal", "Le domaine 'paypa1' contient un '1' à la place du 'l' — phishing !", "L'urgence 24h est normale pour la sécurité", "Le mot ICI en majuscules prouve que c'est officiel"],
+      a: 1,
+    },
+    {
+      email: { from: "livraison@colissimo-suivi.tk", subject: "Colis bloqué — Payez 2,99 € pour le débloquer", body: "Votre colis N°FR839201 est retenu en douane. Réglez 2,99€ via ce lien sécurisé dans les 48h." },
+      q: "Quel est le signal d'alarme principal ?",
+      opts: ["Le numéro de colis est trop long", "Extension .tk inhabituelle + demande de paiement par lien = arnaque classique", "2,99€ c'est trop peu pour être une arnaque", "Colissimo envoie toujours des notifications"],
+      a: 1,
+    },
+    {
+      email: { from: "no-reply@microsoft.com", subject: "Votre mot de passe expire demain", body: "Cliquez ici pour mettre à jour votre mot de passe maintenant. Lien : http://micro5oft-update.ru/reset" },
+      q: "L'expéditeur semble légitime. Où est le vrai problème ?",
+      opts: ["Il n'y a pas de problème, c'est Microsoft", "Le lien pointe vers 'micro5oft-update.ru' (5 au lieu de s) — pas microsoft.com", "Le mot de passe expire vraiment, il faut cliquer", "Les emails sans-réponse sont toujours suspects"],
+      a: 1,
+    },
+    {
+      email: { from: "dg@entreprise-xyz.com", subject: "Urgent — Virement confidentiel ce soir", body: "Bonjour, je suis en déplacement. Effectuez un virement de 3 000€ ce soir, discrétion absolue. Je rembourse demain." },
+      q: "Cette technique d'arnaque s'appelle ?",
+      opts: ["Phishing classique par email", "Fraude au Président (CEO Fraud) — usurpation d'identité hiérarchique", "Smishing (phishing par SMS)", "Vishing (arnaque téléphonique)"],
+      a: 1,
+    },
+    {
+      email: { from: "concours@amazon-prix-gagnant.com", subject: "🎁 Félicitations ! Vous avez gagné un iPhone 15 !", body: "Vous êtes l'heureux gagnant de notre tirage ! Réclamez votre prix en cliquant ici et en payant 4,99€ de frais de port." },
+      q: "Pourquoi c'est une arnaque ?",
+      opts: ["Amazon organise bien des concours", "Domaine suspect + on ne paie jamais pour recevoir un prix qu'on a gagné", "4,99€ c'est peu, ça peut être vrai", "Le design professionnel prouve l'authenticité"],
+      a: 1,
+    },
+  ];
+
+  const [step, setStep] = useState(0);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+  const [fb, setFb] = useState(null);
+  const [revealed, setRevealed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  const pick = (i) => {
+    if (revealed) return;
+    const ok = i === scenarios[step].a;
+    setFb(ok ? "🕵️ Excellent ! Arnaque détectée !" : "❌ L'arnaqueur t'aurait eu !");
+    if (ok) setScore(s => s + 1);
+    setRevealed(true);
+    setTimeout(() => { setFb(null); setRevealed(false); if (step + 1 >= scenarios.length) setDone(true); else setStep(s => s + 1); }, 1100);
+  };
+
+  if (done) return renderGameResult(score, scenarios.length, color, onDone, null);
+  if (step >= scenarios.length || !scenarios[step]) return null;
+  const sc = scenarios[step];
+  return (
+    <div>
+      <div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 8, textAlign: "center" }}>🕵️ Phishing Avancé — Email {step + 1}/{scenarios.length}</div>
+      <div style={{ borderRadius: 12, border: `2px solid ${color}44`, background: "#fff", marginBottom: 10, overflow: "hidden" }}>
+        <div style={{ background: `${color}18`, padding: "7px 12px", borderBottom: `1px solid ${color}33` }}>
+          <div style={{ fontSize: "0.7rem", color: "#888" }}>De : <strong style={{ color: "#333" }}>{sc.email.from}</strong></div>
+          <div style={{ fontSize: "0.7rem", color: "#888" }}>Objet : <strong style={{ color: "#333" }}>{sc.email.subject}</strong></div>
+        </div>
+        <div style={{ padding: "9px 12px", fontSize: "0.82rem", color: "#444", lineHeight: 1.5 }}>{sc.email.body}</div>
+      </div>
+      {fb && <div style={{ textAlign: "center", fontSize: "1rem", marginBottom: 8, fontWeight: 700, color: fb.startsWith("🕵️") ? "#10b981" : "#ef4444" }}>{fb}</div>}
+      <div style={{ fontSize: "0.83rem", fontWeight: 700, color: "#333", marginBottom: 8 }}>🤔 {sc.q}</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+        {sc.opts.map((opt, i) => (
+          <button key={i} onClick={() => pick(i)} disabled={revealed}
+            style={{ padding: "9px 12px", borderRadius: 10, border: `2px solid ${revealed && i === sc.a ? "#10b981" : `${color}44`}`, background: revealed && i === sc.a ? "#f0fff8" : "#fff", textAlign: "left", cursor: revealed ? "default" : "pointer", fontSize: "0.84rem", fontWeight: 600, color: revealed && i === sc.a ? "#065f46" : "#444", display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 22, height: 22, borderRadius: "50%", background: revealed && i === sc.a ? "#10b981" : color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A","B","C","D"][i]}</span>
+            {opt}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
+
 function GameCTF({ onDone, color }) {
   const chs = [{ t: "Base64", clue: "Q1RGe0Jhc2U2NF9Jc19Ob3RfRW5jcnlwdGlvbn0=", a: "base64", hint: "Base64 = codage, pas chiffrement!" }, { t: "Hash ID", clue: "5f4dcc3b5aa765d61d8327deb882cf99", a: "md5", hint: "32 caractères hex = ?" }, { t: "Port HTTPS", clue: "Quel port utilise HTTPS par défaut?", a: "443", hint: "HTTP=80, HTTPS=?" }];
   const [step, setStep] = useState(0); const [val, setVal] = useState(""); const [fb, setFb] = useState(null); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [hint, setHint] = useState(false); const [tries, setTries] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const check = () => { const ok = val.toLowerCase() === chs[step].a.toLowerCase(); if (ok) { setFb("🚩 FLAG CAPTURÉ!"); setScore(s => s + 1); setTries(0); setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= chs.length) setDone(true); else setStep(s => s + 1); }, 800); } else { const newTries = tries + 1; setTries(newTries); if (newTries >= 3) { setFb("💡 Réponse: " + chs[step].a); setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= chs.length) setDone(true); else setStep(s => s + 1); }, 1800); } else { setFb("❌ Mauvaise réponse (" + (3 - newTries) + " essai(s) restant)"); setTimeout(() => setFb(null), 1200); } } };
-  if (done) return <GameDone score={score} total={chs.length} onDone={onDone} color={color} />;
+  if (done) return renderGameResult(score, chs.length, color, onDone, null);
+  if (step >= chs.length || !chs[step]) return null;
   return (<div><div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><span style={{ fontSize: "0.8rem", fontWeight: 700, color }}>🚩 {chs[step].t}</span><span style={{ fontSize: "0.75rem", color: "#999" }}>{step + 1}/{chs.length}</span></div><div style={{ fontFamily: "monospace", fontSize: "0.82rem", padding: "12px", background: "#f0f0f0", borderRadius: 10, border: `2px solid ${color}44`, marginBottom: 10, wordBreak: "break-all", color: "#222" }}>{chs[step].clue}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", gap: 7, marginBottom: 8 }}><input value={val} onChange={e => setVal(e.target.value)} onKeyDown={e => e.key === "Enter" && check()} placeholder="Ton flag..." style={{ flex: 1, padding: "9px 12px", borderRadius: 9, border: `2px solid ${color}55`, fontSize: "0.85rem", fontFamily: "monospace", outline: "none", background: "#fff", color: "#333" }} /><button onClick={check} style={gBtn(color)}>OK ➜</button></div><button onClick={() => setHint(!hint)} style={{ padding: "4px 10px", borderRadius: 6, border: `1px solid ${color}44`, background: "transparent", color: "#999", fontSize: "0.72rem", cursor: "pointer" }}>💡 {hint ? "Cacher" : "Indice"}</button>{hint && <div style={{ marginTop: 6, padding: "7px 10px", borderRadius: 7, background: `${color}15`, border: `1px solid ${color}44`, fontSize: "0.75rem", color }}>{chs[step].hint}</div>}</div>);
 }
+function GameHacking({ onDone, color }) {
+  const items = [
+    { q: "Tu veux tester la sécurité d'un site. Quelle est l'étape ABSOLUMENT obligatoire avant tout?", opts: ["Scanner les ports", "Obtenir une autorisation écrite", "Chercher les CVE publics", "Installer Kali Linux"], a: 1 },
+    { q: "Tu découvres une vulnérabilité XSS sur un site que tu as le droit de tester. Tu...", opts: ["L'exploites pour voler des cookies", "La documentes et informes le client", "La partages sur un forum", "L'ignores"], a: 1 },
+    { q: "Un outil de reconnaissance passif (OSINT) c'est...", opts: ["Un scan de ports actif", "La collecte d'infos sans toucher la cible", "Un exploit automatique", "Un keylogger"], a: 1 },
+    { q: "Qu'est-ce qu'une injection SQL?", opts: ["Un virus qui s'injecte dans la RAM", "Du code malveillant inséré dans une requête base de données", "Un scan réseau automatisé", "Un type de phishing par SMS"], a: 1 },
+  ];
+  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "✅ Bonne décision!" : "⚠️ L'éthique d'abord!"); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  if (done) return renderGameResult(score, items.length, color, onDone, null);
+  if (step >= items.length || !items[step]) return null;
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🎯 Hacking Éthique — Scénario {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 12, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A","B","C","D"][i]}</span>{opt}</button>)}</div></div>);
+}
+function GameWebApp({ onDone, color }) {
+  const items = [
+    { q: "Un formulaire de login affiche 'Utilisateur invalide' ou 'Mot de passe invalide' selon l'erreur. Quel risque?", opts: ["Aucun risque, c'est utile", "Énumération des utilisateurs (user enumeration)", "Injection SQL directe", "Attaque DDoS"], a: 1 },
+    { q: "Un utilisateur peut modifier l'URL /profil?id=42 en /profil?id=1 pour voir le profil admin. C'est...", opts: ["Un bug d'affichage", "Une Broken Access Control (IDOR)", "Un XSS réfléchi", "Un CSRF"], a: 1 },
+    { q: "Qu'est-ce qu'un en-tête HTTP 'Content-Security-Policy'?", opts: ["Un cookie de session sécurisé", "Une règle qui limite les ressources chargées par le navigateur", "Un certificat SSL", "Un filtre anti-spam"], a: 1 },
+    { q: "Pour protéger un formulaire d'injection XSS, on doit...", opts: ["Chiffrer la base de données", "Encoder/échapper les données en sortie (output encoding)", "Utiliser HTTPS", "Limiter les tentatives de connexion"], a: 1 },
+  ];
+  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "✅ Exact!" : "💡 Pas tout à fait..."); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  if (done) return renderGameResult(score, items.length, color, onDone, null);
+  if (step >= items.length || !items[step]) return null;
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🌐 Sécurité Web — Question {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 12, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A","B","C","D"][i]}</span>{opt}</button>)}</div></div>);
+}
+function GameCTFFinal({ onDone, color }) {
+  const chs = [
+    { t: "Décode Base64", clue: "Q1RGe0Jhc2U2NF9Jc19Ob3RfRW5jcnlwdGlvbn0=", a: "CTF{Base64_Is_Not_Encryption}", hint: "Utilise atob() ou base64decode.org" },
+    { t: "Type de Hash?", clue: "5f4dcc3b5aa765d61d8327deb882cf99 — quel algo?", a: "md5", hint: "32 chars hex = ?  (MD5/SHA1/SHA256...)" },
+    { t: "Port SSH", clue: "Quel est le port par défaut de SSH?", a: "22", hint: "Un des premiers ports standardisés" },
+    { t: "César +13", clue: "Déchiffre (ROT13): FRPHEVGR", a: "SECURITE", hint: "Chaque lettre décalée de 13 positions" },
+  ];
+  const [step, setStep] = useState(0); const [val, setVal] = useState(""); const [fb, setFb] = useState(null); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [hint, setHint] = useState(false); const [tries, setTries] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const check = () => { const ok = val.trim().toUpperCase() === chs[step].a.toUpperCase(); if (ok) { setFb("🚩 FLAG CAPTURÉ!"); setScore(s => s + 1); setTries(0); setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= chs.length) setDone(true); else setStep(s => s + 1); }, 800); } else { const t = tries + 1; setTries(t); if (t >= 3) { setFb("💡 Réponse: " + chs[step].a); setTimeout(() => { setFb(null); setVal(""); setHint(false); setTries(0); if (step + 1 >= chs.length) setDone(true); else setStep(s => s + 1); }, 1800); } else { setFb("❌ Mauvaise réponse (" + (3 - t) + " essai(s) restant)"); setTimeout(() => setFb(null), 1200); } } };
+  if (done) return renderGameResult(score, chs.length, color, onDone, null);
+  if (step >= chs.length || !chs[step]) return null;
+  return (<div><div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><span style={{ fontSize: "0.8rem", fontWeight: 700, color }}>🚩 CTF Final — {chs[step].t}</span><span style={{ fontSize: "0.75rem", color: "#999" }}>{step + 1}/{chs.length}</span></div><div style={{ fontFamily: "monospace", fontSize: "0.82rem", padding: "12px", background: "#f0f0f0", borderRadius: 10, border: `2px solid ${color}44`, marginBottom: 10, wordBreak: "break-all", color: "#222" }}>{chs[step].clue}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ display: "flex", gap: 7, marginBottom: 8 }}><input value={val} onChange={e => setVal(e.target.value)} onKeyDown={e => e.key === "Enter" && check()} placeholder="Ton flag..." style={{ flex: 1, padding: "9px 12px", borderRadius: 9, border: `2px solid ${color}55`, fontSize: "0.85rem", fontFamily: "monospace", outline: "none", background: "#fff", color: "#333" }} /><button onClick={check} style={gBtn(color)}>OK ➜</button></div><button onClick={() => setHint(!hint)} style={{ padding: "4px 10px", borderRadius: 6, border: `1px solid ${color}44`, background: "transparent", color: "#999", fontSize: "0.72rem", cursor: "pointer" }}>💡 {hint ? "Cacher" : "Indice"}</button>{hint && <div style={{ marginTop: 6, padding: "7px 10px", borderRadius: 7, background: `${color}15`, border: `1px solid ${color}44`, fontSize: "0.75rem", color }}>{chs[step].hint}</div>}</div>);
+}
+function GameForensics({ onDone, color }) {
+  const items = [
+    { q: "En forensique numérique, quelle est la règle N°1 avant d'analyser un disque suspect?", opts: ["Démarrer le système pour voir les fichiers", "Créer une copie exacte (image forensique) sans modifier l'original", "Supprimer les fichiers suspects", "Lancer un antivirus dessus"], a: 1 },
+    { q: "Un attaquant a effacé ses logs. Où chercher des traces résiduelles?", opts: ["Seulement dans la corbeille", "Dans les logs systèmes (/var/log), la mémoire RAM et les fichiers temporaires", "Dans les emails de l'utilisateur", "Dans le navigateur uniquement"], a: 1 },
+    { q: "La 'timeline d'un incident' en forensique sert à...", opts: ["Calculer le coût des dégâts", "Reconstituer chronologiquement les actions de l'attaquant", "Identifier le type de malware", "Chiffrer les preuves"], a: 1 },
+    { q: "Quelle commande Linux affiche les connexions réseau actives et les ports en écoute?", opts: ["ls -la /network", "netstat -tulnp  ou  ss -tulnp", "ping -a localhost", "cat /etc/hosts"], a: 1 },
+  ];
+  const [step, setStep] = useState(0); const [score, setScore] = useState(0); const [done, setDone] = useState(false); const [fb, setFb] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const pick = (i) => { const ok = i === items[step].a; setFb(ok ? "🔍 Bonne déduction!" : "💡 Réfléchis encore..."); if (ok) setScore(s => s + 1); const nextStep = step + 1; setTimeout(() => { setFb(null); if (nextStep >= items.length) setDone(true); else setStep(nextStep); }, 800); };
+  if (done) return renderGameResult(score, items.length, color, onDone, null);
+  if (step >= items.length || !items[step]) return null;
+  return (<div><div style={{ fontSize: "0.8rem", fontWeight: 700, color, marginBottom: 10, textAlign: "center" }}>🔍 Forensics Numérique — Indice {step + 1}/{items.length}</div>{fb && <div style={{ textAlign: "center", fontSize: "1.1rem", marginBottom: 8 }}>{fb}</div>}<div style={{ padding: "12px", borderRadius: 12, background: `${color}15`, border: `2px dashed ${color}`, fontSize: "0.9rem", fontWeight: 700, marginBottom: 12, lineHeight: 1.5, color: "#333" }}>{items[step].q}</div><div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{items[step].opts.map((opt, i) => <button key={i} onClick={() => pick(i)} style={{ padding: "10px 12px", borderRadius: 10, border: `2px solid ${color}44`, background: "#fff", textAlign: "left", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#444", display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>{["A","B","C","D"][i]}</span>{opt}</button>)}</div></div>);
+}
+
 
 function renderGame(gameUrl, onDone, color) {
   const GameComponent = GAME_TYPES[gameUrl];
@@ -374,11 +1065,12 @@ function renderGame(gameUrl, onDone, color) {
     return (
       <div>
         <iframe src={gameUrl} style={{ width: "100%", height: 320, borderRadius: 12, border: "none" }} title="jeu" />
-        <button onClick={onDone} style={{ ...gBtn(color), width: "100%", marginTop: 12 }}>Continuer ➜</button>
+        <button onClick={() => onDone(1, 1, null)} style={{ ...gBtn(color), width: "100%", marginTop: 12 }}>Continuer ➜</button>
       </div>
     );
   }
-  return <div style={{ textAlign: "center", padding: 16 }}><button onClick={onDone} style={gBtn(color)}>Continuer ➜</button></div>;
+  // Jeu non trouvé : bouton simple qui marque réussi (1/1)
+  return <div style={{ textAlign: "center", padding: 16 }}><button onClick={() => onDone(1, 1, null)} style={gBtn(color)}>Continuer ➜</button></div>;
 }
 
 // ── Sidebar ────────────────────────────────────────────────────
@@ -396,7 +1088,7 @@ function SharedSidebar({
   const navItems = [
     { id: "dashboard", icon: "🏠", label: "Dashboard" },
     { id: "sessions", icon: "📚", label: "Sessions" },
-    { id: "modules", icon: "🧩", label: "Modules" },
+    { id: "modules", icon: "📖", label: finalQuizDone ? "Cours Optionnels" : "Cours Optionnels 🔒" },
     { id: "competences", icon: "🧠", label: "Compétences" },
     { id: "achievements", icon: "🏅", label: "Achievements" },
     { id: "activite", icon: "📊", label: "Activité" },
@@ -409,8 +1101,8 @@ function SharedSidebar({
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ width: 44, height: 44, borderRadius: 14, background: "rgba(255,255,255,0.25)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.5rem", border: "2px solid rgba(255,255,255,0.4)" }}>🛡️</div>
           <div>
-            <div style={{ fontFamily: "'Baloo 2',cursive", fontSize: "1.1rem", color: "#fff", lineHeight: 1.1 }}>CyberKids</div>
-            <div style={{ fontSize: "0.62rem", color: "rgba(255,255,255,0.75)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em" }}>Academy · {theme.label}</div>
+            <div style={{ fontFamily: "'Baloo 2',cursive", fontSize: "1.1rem", color: "#fff", lineHeight: 1.1 }}>CyberSafe Academy</div>
+            <div style={{ fontSize: "0.62rem", color: "rgba(255,255,255,0.75)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em" }}>Kids · {theme.label}</div>
           </div>
         </div>
       </div>
@@ -432,15 +1124,16 @@ function SharedSidebar({
         <div style={{ fontSize: "0.6rem", fontWeight: 800, color: "rgba(255,255,255,0.55)", letterSpacing: "0.1em", textTransform: "uppercase", padding: "6px 6px 4px" }}>Navigation</div>
         {navItems.map(item => {
           const isActive = activeView === item.id;
+          const isLocked = item.id === "modules" && !finalQuizDone;
           return (
-            <div key={item.id} onClick={() => onNavigate(item.id)} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 10px", borderRadius: 11, background: isActive ? "rgba(255,255,255,0.88)" : "transparent", cursor: "pointer", marginBottom: 2, transition: "background 0.18s", border: isActive ? `1.5px solid rgba(255,255,255,0.5)` : "1.5px solid transparent" }}>
+            <div key={item.id} onClick={() => onNavigate(item.id)} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 10px", borderRadius: 11, background: isActive ? "rgba(255,255,255,0.88)" : "transparent", cursor: "pointer", marginBottom: 2, transition: "background 0.18s", border: isActive ? `1.5px solid rgba(255,255,255,0.5)` : "1.5px solid transparent", opacity: isLocked ? 0.55 : 1 }}>
               <div style={{ width: 30, height: 30, borderRadius: 9, background: isActive ? `linear-gradient(135deg,${theme.color},${theme.color}99)` : "rgba(255,255,255,0.18)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.9rem", flexShrink: 0 }}>{item.icon}</div>
               <span style={{ fontSize: "0.82rem", fontWeight: 700, color: isActive ? theme.color : "rgba(255,255,255,0.88)" }}>{item.label}</span>
-              {isActive && <div style={{ marginLeft: "auto", width: 6, height: 6, borderRadius: "50%", background: theme.color }} />}
+              {isActive && !isLocked && <div style={{ marginLeft: "auto", width: 6, height: 6, borderRadius: "50%", background: theme.color }} />}
             </div>
           );
         })}
-        <div style={{ fontSize: "0.6rem", fontWeight: 800, color: "rgba(255,255,255,0.55)", letterSpacing: "0.1em", textTransform: "uppercase", padding: "10px 6px 4px" }}>Modules</div>
+        <div style={{ fontSize: "0.6rem", fontWeight: 800, color: "rgba(255,255,255,0.55)", letterSpacing: "0.1em", textTransform: "uppercase", padding: "10px 6px 4px" }}>Cours Optionnels</div>
         {sessions.map((ses, i) => {
           const isUnlocked = i === 0 || completed.sessions.has(i - 1);
           const isDone = completed.sessions.has(i);
@@ -456,28 +1149,20 @@ function SharedSidebar({
             </div>
           );
         })}
-        {bonusUnlocked && bonusCourses?.length > 0 && (
-          <>
-            <div style={{ fontSize: "0.6rem", fontWeight: 800, color: "rgba(255,220,80,0.8)", letterSpacing: "0.1em", textTransform: "uppercase", padding: "10px 6px 4px" }}>✨ Cours Bonus</div>
-            {bonusCourses.map(bc => {
-              const isDone = bonusCompleted[bc.id];
-              return (
-                <div key={bc.id} onClick={() => onSelectBonus(bc)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 10, background: "rgba(255,220,80,0.15)", cursor: "pointer", marginBottom: 2, border: "1px solid rgba(255,220,80,0.4)", transition: "all 0.2s" }}>
-                  <div style={{ width: 28, height: 28, borderRadius: 8, background: "linear-gradient(135deg,#f59e0b,#fbbf24)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.8rem", flexShrink: 0 }}>{isDone ? "✅" : bc.emoji}</div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "rgba(255,255,255,0.92)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bc.title}</div>
-                    <div style={{ fontSize: "0.6rem", color: "rgba(255,220,80,0.8)" }}>{isDone ? "✓ Complété" : `+${bc.xp} XP`}</div>
-                  </div>
-                </div>
-              );
-            })}
-          </>
+        {bonusUnlocked && (
+          <div style={{ margin: "6px 2px", padding: "8px 12px", borderRadius: 10, background: "rgba(255,220,80,0.15)", border: "1px solid rgba(255,220,80,0.35)", display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: "1rem" }}>✨</span>
+            <div>
+              <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "rgba(255,220,80,0.95)" }}>Cours Optionnels débloqués!</div>
+              <div style={{ fontSize: "0.6rem", color: "rgba(255,220,80,0.65)" }}>{Object.keys(bonusCompleted || {}).length}/{bonusCourses?.length || 0} complétés</div>
+            </div>
+          </div>
         )}
         {allSessionsDone && !finalQuizDone && (
           <div onClick={onFinalQuiz} style={{ margin: "8px 2px", padding: "11px 12px", borderRadius: 13, background: "rgba(255,255,255,0.22)", border: "2px solid rgba(255,255,255,0.5)", cursor: "pointer", textAlign: "center", animation: "pulseSoft 2s ease-in-out infinite" }}>
             <div style={{ fontSize: "1.4rem", marginBottom: 3 }}>🏆</div>
             <div style={{ fontFamily: "'Fredoka One',cursive", fontSize: "0.85rem", color: "#fff", marginBottom: 1 }}>Quiz Final!</div>
-            <div style={{ fontSize: "0.62rem", color: "rgba(255,255,255,0.75)" }}>20 questions</div>
+            <div style={{ fontSize: "0.62rem", color: "rgba(255,255,255,0.75)" }}>15 questions</div>
           </div>
         )}
         {finalQuizDone && finalQuizScore && (
@@ -525,11 +1210,19 @@ function SharedSidebar({
 // ── Visionneur de cours — données BDD ──────────────────────────
 function CourseViewerInline({ course, sessionColor, onDone }) {
   const [phase, setPhase] = useState("content");
-  const isGame = course.type === "game";
   const isVideo = course.type === "video";
+  const hasQuiz = course.quiz?.questions?.length > 0;
+
+  // Appelé par les jeux quand le joueur clique "Continuer" sur leur écran résultat
+  const onGameContinue = React.useCallback(() => {
+    if (hasQuiz) setPhase("quiz");
+    else onDone({});
+  }, [hasQuiz, onDone]);
 
   const renderContent = () => {
-    if (isGame) return renderGame(course.gameUrl, () => setPhase("quiz"), sessionColor);
+    if (course.type === "game") {
+      return renderGame(course.gameUrl, onGameContinue, sessionColor);
+    }
     if (isVideo) {
       return (
         <div>
@@ -542,7 +1235,6 @@ function CourseViewerInline({ course, sessionColor, onDone }) {
         </div>
       );
     }
-    // text — parse JSON array [{heading, detail}] ou fallback HTML
     let contentBlocks = null;
     if (course.content) {
       try {
@@ -553,40 +1245,139 @@ function CourseViewerInline({ course, sessionColor, onDone }) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) contentBlocks = parsed;
         }
-      } catch (e) { /* fallback HTML */ }
+      } catch (e) { /* fallback */ }
     }
+
+    const ICONS = ["📖","🔍","💡","🛡️","⚡","🎯","🔐","🌐","🧠","🔑"];
+    const SECTION_ICONS = ["📖","🔍","💡","🛡️","⚡","🎯","🔐","🌐","🧠","🔑","🏆","🎪"];
+
+    const parseRawText = (raw) => {
+      if (!raw || typeof raw !== 'string') return null;
+      if (/<[a-z][\s\S]*>/i.test(raw)) return null;
+      const DANGER_WORDS = ['attention','danger','jamais','interdit','risque','piège','arnaque','méfie','alerte','règle d\'or','critique'];
+      const TIP_WORDS = ['conseil','astuce','bonne pratique','recommande','protège','proteger','sécurise','sécuriser'];
+      const WARN_WORDS = ['note','remarque','exemple','concret'];
+      const classifyType = (h) => {
+        const lc = h.toLowerCase();
+        return DANGER_WORDS.some(w => lc.includes(w)) ? 'danger' : TIP_WORDS.some(w => lc.includes(w)) ? 'tip' : WARN_WORDS.some(w => lc.includes(w)) ? 'warn' : 'normal';
+      };
+      const hasNewlines = raw.includes('\n');
+      if (hasNewlines) {
+        const lines = raw.split(/\n/).map(l => l.trim()).filter(Boolean);
+        if (lines.length <= 1) return null;
+        const sections = []; let current = null;
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const isTitle = line.length < 80 && (line.endsWith(':') || (line.length < 65 && current && current.body.length > 15) || (line.length < 65 && i === 0));
+          if (isTitle) { if (current) sections.push(current); current = { heading: line.replace(/:$/, ''), body: '', type: classifyType(line) }; }
+          else { if (!current) current = { heading: null, body: '', type: 'normal' }; current.body += (current.body ? ' ' : '') + line; }
+        }
+        if (current) sections.push(current);
+        const result = sections.filter(s => s.body.trim().length > 0);
+        return result.length > 1 ? result : null;
+      }
+      const splits = [];
+      const re = /([A-ZÀÁÂÈÉÊËÎÏÔÙÛÜ][^.!?\n]{5,65})\s*:\s*/g;
+      let match;
+      while ((match = re.exec(raw)) !== null) {
+        const heading = match[1].trim();
+        if (heading.length < 70 && heading.split(' ').length <= 12) splits.push({ index: match.index, heading, endIndex: match.index + match[0].length });
+      }
+      if (splits.length === 0) {
+        const sentences = raw.split(/(?<=[.!?])\s+(?=[A-ZÀÁÂÈÉÊËÎÏÔÙÛÜ])/);
+        if (sentences.length < 3) return null;
+        const sections = [];
+        for (let i = 0; i < sentences.length; i += 2) { const body = sentences.slice(i, i+2).join(' ').trim(); if (body.length > 20) sections.push({ heading: null, body, type: 'normal' }); }
+        return sections.length > 1 ? sections : null;
+      }
+      const sections = [];
+      if (splits[0].index > 30) { const intro = raw.slice(0, splits[0].index).trim(); if (intro.length > 20) sections.push({ heading: null, body: intro, type: 'normal' }); }
+      for (let i = 0; i < splits.length; i++) {
+        const body = raw.slice(splits[i].endIndex, i + 1 < splits.length ? splits[i+1].index : raw.length).trim();
+        if (body.length > 10) sections.push({ heading: splits[i].heading, body, type: classifyType(splits[i].heading) });
+      }
+      return sections.length > 1 ? sections : null;
+    };
+
+    const renderInlineText = (text, color) => {
+      if (!text) return null;
+      const parts = text.split(/(\*\*[^*]+\*\*)/g);
+      return parts.map((p, i) => p.startsWith('**') && p.endsWith('**')
+        ? <strong key={i} style={{ color: '#1e293b', fontWeight: 800 }}>{p.slice(2,-2)}</strong>
+        : <span key={i}>{p}</span>
+      );
+    };
+
+    const renderParsedSections = (sections, color) => (
+      <div style={{ background: "#fff", borderRadius: 18, padding: "22px 24px", border: `1.5px solid ${color}28`, marginBottom: 14, boxShadow: `0 4px 20px ${color}12`, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {sections.map((sec, i) => {
+          if (sec.type === 'danger') return (
+            <div key={i} style={{ background: 'rgba(239,68,68,0.06)', border: '1.5px solid rgba(239,68,68,0.28)', borderRadius: 14, padding: '14px 18px 14px 52px', position: 'relative', animation: `fadeUp 0.3s ease ${0.07*i}s both` }}>
+              <span style={{ position: 'absolute', left: 14, top: 14, fontSize: '1.2rem' }}>🚨</span>
+              {sec.heading && <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#b91c1c', marginBottom: sec.body ? 6 : 0 }}>{sec.heading}</div>}
+              {sec.body && <p style={{ margin: 0, fontSize: '0.88rem', color: '#991b1b', fontWeight: 600, lineHeight: 1.75 }}>{renderInlineText(sec.body, color)}</p>}
+            </div>
+          );
+          if (sec.type === 'tip') return (
+            <div key={i} style={{ background: 'rgba(16,185,129,0.07)', border: '1.5px solid rgba(16,185,129,0.32)', borderRadius: 14, padding: '14px 18px 14px 52px', position: 'relative', animation: `fadeUp 0.3s ease ${0.07*i}s both` }}>
+              <span style={{ position: 'absolute', left: 14, top: 14, fontSize: '1.2rem' }}>💡</span>
+              {sec.heading && <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#065f46', marginBottom: sec.body ? 6 : 0 }}>{sec.heading}</div>}
+              {sec.body && <p style={{ margin: 0, fontSize: '0.88rem', color: '#065f46', fontWeight: 600, lineHeight: 1.75 }}>{renderInlineText(sec.body, color)}</p>}
+            </div>
+          );
+          if (sec.type === 'warn') return (
+            <div key={i} style={{ background: 'rgba(245,158,11,0.07)', border: '1.5px solid rgba(245,158,11,0.35)', borderRadius: 14, padding: '14px 18px 14px 52px', position: 'relative', animation: `fadeUp 0.3s ease ${0.07*i}s both` }}>
+              <span style={{ position: 'absolute', left: 14, top: 14, fontSize: '1.2rem' }}>📌</span>
+              {sec.heading && <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#92400e', marginBottom: sec.body ? 6 : 0 }}>{sec.heading}</div>}
+              {sec.body && <p style={{ margin: 0, fontSize: '0.88rem', color: '#92400e', fontWeight: 600, lineHeight: 1.75 }}>{renderInlineText(sec.body, color)}</p>}
+            </div>
+          );
+          return (
+            <div key={i} style={{ background: `${color}07`, borderRadius: 14, padding: '16px 18px', border: `1.5px solid ${color}22`, animation: `fadeUp 0.3s ease ${0.07*i}s both` }}>
+              {sec.heading && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, paddingBottom: 10, borderBottom: `1.5px dashed ${color}30` }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg,${color},${color}bb)`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', flexShrink: 0, boxShadow: `0 3px 10px ${color}44` }}>
+                    {SECTION_ICONS[i % SECTION_ICONS.length]}
+                  </div>
+                  <span style={{ fontSize: '0.97rem', fontWeight: 800, color: '#1e293b', fontFamily: "'Baloo 2',cursive", lineHeight: 1.3 }}>{sec.heading}</span>
+                </div>
+              )}
+              <p style={{ fontSize: '0.91rem', color: '#374151', lineHeight: 1.9, margin: 0, fontWeight: 500 }}>{renderInlineText(sec.body, color)}</p>
+            </div>
+          );
+        })}
+      </div>
+    );
+
     return (
       <div>
         {contentBlocks ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 16 }}>
-            {contentBlocks.map((block, i) => {
-              const ICONS = ["📖","🔍","💡","🛡️","⚡","🎯"];
-              return (
-              <div key={i} style={{
-                background: `${sessionColor}08`,
-                borderRadius: 16, padding: "16px 18px",
-                border: `2px solid ${sessionColor}22`,
-                animation: `fadeUp 0.3s ease ${0.08 * i}s both`
-              }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                  <div style={{
-                    width: 32, height: 32, borderRadius: 10,
-                    background: `linear-gradient(135deg,${sessionColor},${sessionColor}99)`,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: "0.85rem", flexShrink: 0, boxShadow: `0 3px 8px ${sessionColor}44`
-                  }}>{ICONS[i % ICONS.length]}</div>
-                  <span style={{ fontSize: "0.95rem", fontWeight: 800, color: "#333", fontFamily: "'Baloo 2',cursive" }}>{block.heading}</span>
+          <div style={{ background: "#fff", borderRadius: 18, padding: "22px 24px", border: `1.5px solid ${sessionColor}28`, marginBottom: 14, boxShadow: `0 4px 20px ${sessionColor}12`, display: "flex", flexDirection: "column", gap: 16 }}>
+            {contentBlocks.map((block, i) => (
+              <div key={i} style={{ background: `${sessionColor}07`, borderRadius: 14, padding: '16px 18px', border: `1.5px solid ${sessionColor}22`, animation: `fadeUp 0.3s ease ${0.08 * i}s both` }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, paddingBottom: 10, borderBottom: `1.5px dashed ${sessionColor}30` }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg,${sessionColor},${sessionColor}bb)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1rem", flexShrink: 0, boxShadow: `0 3px 10px ${sessionColor}44` }}>
+                    {ICONS[i % ICONS.length]}
+                  </div>
+                  <span style={{ fontSize: "0.97rem", fontWeight: 800, color: "#1e293b", fontFamily: "'Baloo 2',cursive", lineHeight: 1.3 }}>{block.heading}</span>
                 </div>
-                <p style={{ fontSize: "0.88rem", color: "#555", lineHeight: 1.8, paddingLeft: 42, margin: 0, fontWeight: 500 }}>{block.detail || block.body}</p>
+                <p style={{ fontSize: "0.91rem", color: "#374151", lineHeight: 1.9, margin: 0, fontWeight: 500 }}>{block.detail || block.body}</p>
               </div>
-            );})}
+            ))}
           </div>
-        ) : (
-          <div
-            style={{ background: `${sessionColor}08`, borderRadius: 14, padding: "16px", border: `2px solid ${sessionColor}20`, marginBottom: 14, fontSize: "0.88rem", lineHeight: 1.9, color: "#444", fontWeight: 500 }}
-            dangerouslySetInnerHTML={{ __html: course.content || "" }}
-          />
-        )}
+        ) : (() => {
+          const raw = course.content || '';
+          const isHTML = /<[a-z][\s\S]*>/i.test(raw);
+          const parsed = !isHTML ? parseRawText(raw) : null;
+          if (parsed && parsed.length > 0) return renderParsedSections(parsed, sessionColor);
+          return (
+            <>
+              <style>{CV_STYLES(sessionColor)}</style>
+              <div className="cv-art" style={{ background: "#fff", borderRadius: 18, padding: "22px 24px", border: `1.5px solid ${sessionColor}28`, marginBottom: 14, boxShadow: `0 4px 20px ${sessionColor}12` }}
+                dangerouslySetInnerHTML={{ __html: raw }} />
+            </>
+          );
+        })()}
         <button onClick={() => setPhase("quiz")} style={{ ...gBtn(sessionColor), width: "100%" }}>🎯 Mini Quiz ➜</button>
       </div>
     );
@@ -601,7 +1392,169 @@ function CourseViewerInline({ course, sessionColor, onDone }) {
   return <div>{renderContent()}</div>;
 }
 
+
 // ── Vues secondaires ───────────────────────────────────────────
+
+// ══ CoursOptionnels : composant embarqué style SafeCyber ══════════════
+const CO_STYLES = `
+  .co-emb { font-family:'Plus Jakarta Sans',sans-serif; }
+  .co-emb-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; }
+  .co-emb-card { background:#ffffff; border:1.5px solid #e5e7f0; border-radius:14px; overflow:hidden; cursor:pointer; transition:all .2s; box-shadow:0 2px 8px rgba(0,0,0,0.06); }
+  .co-emb-card:hover { border-color:#c7d0f0; transform:translateY(-2px); box-shadow:0 8px 24px rgba(0,0,0,0.12); }
+  .co-emb-card img { width:100%; height:120px; object-fit:cover; display:block; }
+  .co-emb-tag { display:inline-flex; align-items:center; padding:2px 9px; border-radius:99px; font-size:10px; font-weight:700; letter-spacing:.04em; margin-bottom:8px; border:1px solid; }
+  .eco-cyan { color:#0891b2; border-color:rgba(8,145,178,.3); background:rgba(8,145,178,.08); }
+  .eco-violet { color:#7c3aed; border-color:rgba(124,58,237,.3); background:rgba(124,58,237,.08); }
+  .eco-green { color:#059669; border-color:rgba(5,150,105,.3); background:rgba(5,150,105,.08); }
+  .eco-amber { color:#d97706; border-color:rgba(217,119,6,.3); background:rgba(217,119,6,.08); }
+  .eco-red { color:#dc2626; border-color:rgba(220,38,38,.3); background:rgba(220,38,38,.08); }
+  .co-emb-art h2 { font-size:15px; font-weight:700; color:#1e293b; margin:20px 0 8px; padding-left:10px; border-left:3px solid #0891b2; }
+  .co-emb-art h3 { font-size:13px; font-weight:700; color:#334155; margin:14px 0 6px; }
+  .co-emb-art p { font-size:13px; color:#475569; line-height:1.8; margin-bottom:12px; }
+  .co-emb-art ul,.co-emb-art ol { padding-left:18px; margin-bottom:12px; }
+  .co-emb-art li { font-size:13px; color:#475569; line-height:1.7; margin-bottom:3px; }
+  .co-emb-art strong { color:#1e293b; font-weight:700; }
+  .co-tip-e { background:rgba(8,145,178,.07); border:1.5px solid rgba(8,145,178,.3); border-radius:10px; padding:14px 16px; margin:12px 0; }
+  .co-tip-e p { margin:0; color:#0c4a6e; font-weight:600; }
+  .co-danger-e { background:rgba(220,38,38,.06); border:1.5px solid rgba(220,38,38,.3); border-radius:10px; padding:14px 16px; margin:12px 0; }
+  .co-danger-e p { margin:0; color:#7f1d1d; font-weight:600; }
+`;
+
+function CoursOptionnels({ bonusCourses, bonusCompleted, debBonusCourses, debBonusCompleted, finalQuizDone, onMarkRead, onMarkDebRead, color }) {
+  const [view, setView] = useState(null); // null=grid, {id, isDebutant}=article
+
+  if (!finalQuizDone) {
+    return (
+      <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"60px 20px", gap:16, textAlign:"center" }}>
+        <div style={{ fontSize:48 }}>🔒</div>
+        <div style={{ fontFamily:"'Baloo 2',cursive", fontSize:"1.1rem", color:"#1e293b" }}>Cours Optionnels verrouillés</div>
+        <div style={{ fontSize:"0.82rem", color:"rgba(255,255,255,0.55)", maxWidth:280, lineHeight:1.6 }}>
+          Complète le Quiz Final pour déverrouiller les cours de cybersécurité approfondis !
+        </div>
+      </div>
+    );
+  }
+
+  if (view) {
+    const isDebutant = view.isDebutant;
+    const allCourses = isDebutant ? debBonusCourses : bonusCourses;
+    const allCompleted = isDebutant ? debBonusCompleted : bonusCompleted;
+    const cours = allCourses?.find(c => c.id === view.id);
+    if (!cours) return null;
+    const markFn = isDebutant ? onMarkDebRead : onMarkRead;
+    return (
+      <div style={{ animation:"fadeUp 0.3s ease both" }}>
+        <style>{CO_STYLES}</style>
+        <button onClick={() => setView(null)} style={{ display:"inline-flex", alignItems:"center", gap:7, padding:"6px 14px", borderRadius:8, fontSize:12, fontWeight:600, color:"#64748b", background:"#f1f5f9", border:"1px solid #e2e8f0", cursor:"pointer", marginBottom:18 }}>← Retour aux cours</button>
+        {isDebutant && (
+          <div style={{ display:"inline-flex", alignItems:"center", gap:6, padding:"3px 10px", borderRadius:99, background:"rgba(255,180,0,0.15)", border:"1px solid rgba(255,180,0,0.3)", fontSize:10, fontWeight:700, color:"#fbbf24", marginBottom:14, marginLeft:8 }}>
+            🌱 Niveau Débutant
+          </div>
+        )}
+        <div style={{ background:"#ffffff", border:"1.5px solid #e5e7f0", borderRadius:16, overflow:"hidden", marginBottom:20 }}>
+          <img src={cours.image} alt={cours.title} style={{ width:"100%", height:180, objectFit:"cover", display:"block" }} onError={e => e.target.style.display="none"} />
+          <div style={{ padding:"20px 22px" }}>
+            <span className={`co-emb-tag ${cours.tagClass?.replace("badge-","eco-") || "eco-cyan"}`}>{cours.tag}</span>
+            <h1 style={{ fontSize:18, fontWeight:800, color:"#1e293b", lineHeight:1.3, marginBottom:6 }}>{cours.emoji} {cours.title}</h1>
+            <div style={{ display:"flex", gap:12, marginBottom:20, paddingBottom:14, borderBottom:"1px solid #e2e8f0", fontSize:11, color:"#64748b", fontWeight:600 }}>
+              <span>📖 {cours.readTime} de lecture</span>
+              <span>🎓 Cours de sensibilisation</span>
+            </div>
+            <div className="co-emb-art" dangerouslySetInnerHTML={{ __html: cours.content
+              .replace(/class="co-tip"/g,'class="co-tip-e"')
+              .replace(/class="co-danger"/g,'class="co-danger-e"')
+              .replace(/class="co-warn"/g,'class="co-tip-e"')
+            }} />
+            {!allCompleted?.[cours.id] && (
+              <button onClick={() => { markFn(cours.id, cours.xp || 0); setView(null); }}
+                style={{ marginTop:16, width:"100%", padding:"12px", borderRadius:10, border:"none", background:`linear-gradient(135deg,${isDebutant ? "#f59e0b" : color},${isDebutant ? "#fbbf24" : color+"cc"})`, color:"#fff", fontFamily:"inherit", fontWeight:800, fontSize:14, cursor:"pointer" }}>
+                ✅ Cours terminé{cours.xp > 0 ? ` · +${cours.xp} XP` : ""}
+              </button>
+            )}
+            {allCompleted?.[cours.id] && (
+              <div style={{ marginTop:12, textAlign:"center", fontSize:12, color:"#059669", fontWeight:700 }}>✓ Cours complété</div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const totalCompleted = Object.keys(bonusCompleted || {}).length + Object.keys(debBonusCompleted || {}).length;
+  const totalCourses = (bonusCourses?.length || 0) + (debBonusCourses?.length || 0);
+
+  return (
+    <div style={{ animation:"fadeUp 0.3s ease both" }}>
+      <style>{CO_STYLES}</style>
+      <div style={{ marginBottom:20 }}>
+        <div style={{ fontSize:"0.6rem", fontWeight:800, color:"#64748b", letterSpacing:".1em", textTransform:"uppercase", marginBottom:6 }}>🎓 Cours Optionnels</div>
+        <div style={{ fontFamily:"'Baloo 2',cursive", fontSize:"1rem", color:"#1e293b", marginBottom:4 }}>Approfondis tes connaissances</div>
+        <div style={{ fontSize:"0.75rem", color:"#64748b" }}>{totalCompleted}/{totalCourses} cours complétés</div>
+      </div>
+
+      {/* Cours du niveau Débutant — toujours accessibles */}
+      {debBonusCourses?.length > 0 && (
+        <div style={{ marginBottom:20 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
+            <div style={{ height:1, flex:1, background:"rgba(255,180,0,0.25)" }} />
+            <span style={{ fontSize:10, fontWeight:700, color:"rgba(255,180,0,0.7)", letterSpacing:"0.08em", textTransform:"uppercase", padding:"2px 10px", borderRadius:99, border:"1px solid rgba(255,180,0,0.3)", background:"rgba(255,180,0,0.08)" }}>🌱 Niveau Débutant</span>
+            <div style={{ height:1, flex:1, background:"rgba(255,180,0,0.25)" }} />
+          </div>
+          <div className="co-emb-grid">
+            {debBonusCourses.map(cours => {
+              const done = debBonusCompleted?.[cours.id];
+              return (
+                <div key={cours.id} className="co-emb-card" style={{ position:"relative" }} onClick={() => setView({ id: cours.id, isDebutant: true })}>
+                  {done && <div style={{ position:"absolute", top:8, right:8, background:"rgba(52,211,153,0.9)", color:"#ffffff", padding:"2px 8px", borderRadius:99, fontSize:9, fontWeight:700, zIndex:2 }}>✓ LU</div>}
+                  <img src={cours.image} alt={cours.title} onError={e => { e.target.style.display="none"; }} />
+                  <div style={{ padding:"14px" }}>
+                    <span className={`co-emb-tag ${cours.tagClass?.replace("badge-","eco-") || "eco-amber"}`}>{cours.tag}</span>
+                    <div style={{ fontSize:13, fontWeight:700, color:"#1e293b", marginBottom:5, lineHeight:1.4 }}>{cours.emoji} {cours.title}</div>
+                    <div style={{ fontSize:11, color:"#64748b", lineHeight:1.5 }}>{cours.desc}</div>
+                  </div>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"8px 14px", borderTop:"1px solid #e2e8f0", fontSize:10, color:"#94a3b8" }}>
+                    <span>📖 {cours.readTime}</span>
+                    <span style={{ color:"#fbbf24", fontWeight:700 }}>Lire →</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Cours du niveau Intermédiaire — débloqués après quiz final */}
+      <div style={{ marginBottom:10 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
+          <div style={{ height:1, flex:1, background:`rgba(124,58,237,0.25)` }} />
+          <span style={{ fontSize:10, fontWeight:700, color:"rgba(167,139,250,0.8)", letterSpacing:"0.08em", textTransform:"uppercase", padding:"2px 10px", borderRadius:99, border:"1px solid rgba(167,139,250,0.3)", background:"rgba(167,139,250,0.08)" }}>🚀 Niveau Intermédiaire</span>
+          <div style={{ height:1, flex:1, background:`rgba(124,58,237,0.25)` }} />
+        </div>
+        <div className="co-emb-grid">
+          {bonusCourses.map(cours => {
+            const done = bonusCompleted?.[cours.id];
+            return (
+              <div key={cours.id} className="co-emb-card" style={{ position:"relative" }} onClick={() => setView({ id: cours.id, isDebutant: false })}>
+                {done && <div style={{ position:"absolute", top:8, right:8, background:"rgba(52,211,153,0.9)", color:"#ffffff", padding:"2px 8px", borderRadius:99, fontSize:9, fontWeight:700, zIndex:2 }}>✓ LU</div>}
+                <img src={cours.image} alt={cours.title} onError={e => { e.target.style.display="none"; }} />
+                <div style={{ padding:"14px" }}>
+                  <span className={`co-emb-tag ${cours.tagClass?.replace("badge-","eco-") || "eco-cyan"}`}>{cours.tag}</span>
+                  <div style={{ fontSize:13, fontWeight:700, color:"#1e293b", marginBottom:5, lineHeight:1.4 }}>{cours.emoji} {cours.title}</div>
+                  <div style={{ fontSize:11, color:"#64748b", lineHeight:1.5 }}>{cours.desc}</div>
+                </div>
+                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"8px 14px", borderTop:"1px solid #e2e8f0", fontSize:10, color:"#94a3b8" }}>
+                  <span>📖 {cours.readTime}</span>
+                  <span style={{ color:"#0891b2", fontWeight:700 }}>Lire →</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AchievementsView({ sessions, completed, finalQuizDone, color }) {
   const badges = [
     { icon: "🌟", title: "Première Session", desc: "Complète ta première session", earned: completed.sessions.has(0) },
@@ -756,9 +1709,67 @@ const THEME = {
 };
 
 // Cours bonus — statiques (contenu pédagogique autonome)
+
+const DEBUTANT_BONUS_COURSES = [
+  {
+    id: "deb_b0", emoji: "📱", tag: "Mon téléphone", tagClass: "badge-amber",
+    title: "Mon téléphone et mes secrets", readTime: "4 min", xp: 0,
+    image: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=phone&backgroundColor=ffcce0&size=200",
+    desc: "Ton téléphone contient des informations personnelles. Apprends à le garder secret !",
+    content: `<h2>🐣 Qu'est-ce qui est personnel sur ton téléphone ?</h2><p>Ton téléphone contient des informations très importantes : <strong>tes photos</strong>, <strong>ton adresse</strong> et <strong>le nom de ton école</strong>. Ces informations s'appellent des <strong>informations personnelles</strong>.</p><div class="co-danger-e"><p>🚨 <strong>Règle d'or :</strong> Ne partage JAMAIS tes photos, ton adresse ou le nom de ton école avec quelqu'un que tu ne connais pas dans la vraie vie !</p></div><h2>🤔 Pourquoi c'est important ?</h2><p>Imagine que tu donnes ta clé de maison à un inconnu dans la rue. C'est pareil si tu partages tes informations personnelles en ligne ! Ces informations permettent aux gens de te retrouver.</p><div class="co-tip-e"><p>💡 <strong>Conseil de super-héros :</strong> Demande toujours à un adulte de confiance avant de partager quoi que ce soit sur ton téléphone !</p></div>`
+  },
+  {
+    id: "deb_b1", emoji: "🌐", tag: "Internet", tagClass: "badge-cyan",
+    title: "Internet n'est pas toujours vrai", readTime: "4 min", xp: 0,
+    image: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=internet&backgroundColor=dbeafe&size=200",
+    desc: "Certaines vidéos et informations sur internet sont fausses. Apprenons à reconnaître les vraies !",
+    content: `<h2>🌈 Internet : une grande bibliothèque... mais attention !</h2><p>Internet est comme une immense bibliothèque. Mais il y a des informations <strong>vraies</strong> et des informations <strong>fausses</strong> !</p><div class="co-danger-e"><p>🚨 <strong>Attention :</strong> Certaines vidéos montrent des choses qui semblent vraies mais qui sont en réalité des trucages ou des mensonges !</p></div><h2>🕵️ Comment reconnaître une fausse information ?</h2><ul><li>Est-ce que d'autres sites disent la même chose ?</li><li>Est-ce que l'image semble bizarre ?</li><li>Est-ce que ça semble trop incroyable ?</li></ul><div class="co-tip-e"><p>💡 <strong>La règle magique :</strong> Si tu doutes, demande à un adulte de confiance !</p></div>`
+  },
+  {
+    id: "deb_b2", emoji: "🦹", tag: "Inconnus en ligne", tagClass: "badge-red",
+    title: "Les inconnus en ligne", readTime: "5 min", xp: 0,
+    image: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=stranger&backgroundColor=fee2e2&size=200",
+    desc: "Les gens peuvent mentir sur leur identité en ligne. Ne parle jamais à des inconnus !",
+    content: `<h2>🎭 Sur internet, on ne voit pas le vrai visage des gens</h2><p>Sur internet, n'importe qui peut <strong>prétendre être quelqu'un qu'il n'est pas</strong>. Un adulte peut se faire passer pour un enfant de ton âge !</p><div class="co-danger-e"><p>🚨 <strong>Danger :</strong> Quelqu'un que tu n'as jamais rencontré dans la vraie vie est un <strong>INCONNU</strong>. Ne lui fais pas confiance !</p></div><h2>🚫 Ce qu'il ne faut JAMAIS faire</h2><ul><li>Ne donne jamais ton adresse ou ton numéro de téléphone</li><li>N'envoie jamais tes photos</li><li>Ne lui dis jamais où tu vas à l'école</li></ul><div class="co-tip-e"><p>💡 Si quelque chose te semble bizarre, dis-le immédiatement à un adulte de confiance !</p></div>`
+  },
+  {
+    id: "deb_b3", emoji: "😊", tag: "Gentillesse", tagClass: "badge-green",
+    title: "Être gentil en ligne", readTime: "4 min", xp: 0,
+    image: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=kindness&backgroundColor=d1fae5&size=200",
+    desc: "Les mots peuvent blesser même derrière un écran. Sois toujours respectueux en ligne !",
+    content: `<h2>💬 Les mots ont du pouvoir, même sur internet</h2><p>Quand tu parles à quelqu'un en ligne, il <strong>ressent vraiment ce que tu lui dis</strong>. Un message méchant peut faire autant de mal qu'une parole blessante dans la vraie vie.</p><div class="co-danger-e"><p>🚨 <strong>C'est du cyberharcèlement :</strong> Envoyer des messages méchants répétés à quelqu'un sur internet.</p></div><h2>🌟 Les règles du bon comportement en ligne</h2><ul><li>Écris des messages comme si la personne était juste devant toi</li><li>Ne partage jamais les photos des autres sans leur permission</li><li>Si tu vois quelqu'un être méchant, dis-le à un adulte</li></ul><div class="co-tip-e"><p>💡 <strong>Le test du miroir :</strong> Avant d'envoyer un message, demande-toi : "Est-ce que j'aimerais que quelqu'un me dise ça ?"</p></div>`
+  },
+];
+
 const BONUS_COURSES = [
-  { id: "b0", emoji: "🌟", title: "Super Héros de l'Internet!", xp: 40, type: "text", content: "<p><strong>BRAVO! Tu es un Super Héros du net! 🎉</strong></p><p>Tu sais maintenant:</p><ul><li>🦸 Protéger tes mots de passe</li><li>🦸 Éviter les pièges en ligne</li><li>🦸 Être gentil avec tout le monde</li></ul><p>Continue à apprendre!</p>" },
-  { id: "b1", emoji: "🎨", title: "Crée ton Avatar Sécurisé", xp: 35, type: "text", content: "<p>Un avatar = ton personnage virtuel! 🎭</p><p>Bonnes règles:</p><ul><li>✅ Pseudo inventé (pas ton vrai nom)</li><li>✅ Photo d'un dessin</li><li>✅ Pas d'infos personnelles</li></ul><p>Exemples: CyberDragon77, PixelStar42</p>" },
+  {
+    id: "b0", emoji: "🖼️", tag: "Réputation", tagClass: "badge-cyan",
+    title: "Ce que tu publies reste", readTime: "6 min", xp: 45,
+    image: "https://api.dicebear.com/7.x/bottts/svg?seed=publish&backgroundColor=dbeafe&size=200",
+    desc: "Même supprimé, un contenu peut être enregistré. Réfléchis avant de publier !",
+    content: `<h2>📸 Internet a une mémoire éternelle</h2><p>Quand tu publies quelque chose en ligne — une photo, un commentaire, une vidéo — tu ne peux jamais être sûr qu'il disparaît vraiment. Même si tu l'effaces, <strong>quelqu'un a peut-être déjà fait une capture d'écran ou enregistré le contenu</strong>.</p><div class="co-danger-e"><p>🚨 <strong>Alerte :</strong> Des études montrent que du contenu "supprimé" peut rester accessible sur des serveurs, dans des caches ou via des outils de sauvegarde pendant des années.</p></div><h2>🤔 Pourquoi ça compte ?</h2><p>Un recruteur, un professeur ou tes parents pourraient voir ce que tu publies aujourd'hui — même dans plusieurs années. Ta réputation numérique se construit dès maintenant !</p><h2>✅ La règle des 3 questions</h2><ul><li>Est-ce que je serais à l'aise si mes parents voyaient ça ?</li><li>Est-ce que ça pourrait blesser quelqu'un ?</li><li>Est-ce que je serai encore fier de ça dans 5 ans ?</li></ul><div class="co-tip-e"><p>💡 <strong>Conseil :</strong> Pense toujours avant de publier. Une seconde de réflexion peut t'éviter beaucoup de problèmes !</p></div>`
+  },
+  {
+    id: "b1", emoji: "🤳", tag: "Réseaux sociaux", tagClass: "badge-violet",
+    title: "Les apparences sur les réseaux", readTime: "6 min", xp: 40,
+    image: "https://api.dicebear.com/7.x/bottts/svg?seed=social&backgroundColor=ede9fe&size=200",
+    desc: "Les gens montrent seulement leur meilleur côté. Ne te compare pas !",
+    content: `<h2>🎬 La vie parfaite... ou presque</h2><p>Sur Instagram, TikTok ou Snapchat, tout le monde semble heureux, beau et populaire. Mais ce que tu vois, c'est <strong>uniquement les meilleurs moments</strong>, soigneusement sélectionnés et souvent modifiés avec des filtres.</p><div class="co-danger-e"><p>⚠️ <strong>La réalité :</strong> Personne ne publie ses mauvaises journées, ses échecs ou ses moments tristes. Ce que tu vois n'est qu'une vitrine, pas la vraie vie !</p></div><h2>🧠 L'impact sur ta santé mentale</h2><p>Se comparer constamment aux autres en ligne peut mener à :</p><ul><li>Une mauvaise image de soi</li><li>De l'anxiété sociale</li><li>Un sentiment d'être "moins bien que les autres"</li></ul><h2>💪 Comment rester zen ?</h2><ul><li>Limite ton temps sur les réseaux sociaux</li><li>Rappelle-toi que c'est une version filtrée de la réalité</li><li>Suis des comptes positifs et inspirants</li><li>Parle de tes sentiments à quelqu'un de confiance</li></ul><div class="co-tip-e"><p>💡 Tu es unique et ta valeur ne se mesure pas en likes ou en followers !</p></div>`
+  },
+  {
+    id: "b2", emoji: "🎣", tag: "Arnaques", tagClass: "badge-red",
+    title: "Les arnaques du quotidien", readTime: "7 min", xp: 45,
+    image: "https://api.dicebear.com/7.x/bottts/svg?seed=scam&backgroundColor=fee2e2&size=200",
+    desc: "Messages et liens faux existent partout. Ne partage jamais tes informations personnelles !",
+    content: `<h2>🎭 Les arnaqueurs sont partout en ligne</h2><p>Les arnaqueurs inventent des histoires convaincantes pour te tromper et obtenir tes informations personnelles ou de l'argent. Ces arnaques s'appellent des <strong>tentatives de phishing</strong>.</p><div class="co-danger-e"><p>🚨 <strong>Exemples d'arnaques courantes :</strong> "Tu as gagné un iPhone !", "Clique ici pour débloquer ton compte", "Tes amis t'ont envoyé un cadeau surprise"...</p></div><h2>🕵️ Comment reconnaître une arnaque ?</h2><ol><li><strong>C'est trop beau pour être vrai :</strong> Personne ne donne rien pour rien</li><li><strong>On te demande des informations personnelles :</strong> mot de passe, numéro de carte...</li><li><strong>Il y a une urgence artificielle :</strong> "Agis maintenant ou tu perdras tout !"</li><li><strong>Le lien semble bizarre :</strong> survole-le sans cliquer pour voir la vraie adresse</li></ol><h2>🛡️ Les règles de protection</h2><ul><li>Ne partage JAMAIS tes mots de passe, même avec tes amis</li><li>Demande à un adulte avant de cliquer sur un lien suspect</li><li>Si tu reçois un message bizarre d'un ami, appelle-le directement pour vérifier</li></ul><div class="co-tip-e"><p>💡 En cas de doute, mieux vaut ne pas cliquer. Un vrai service peut attendre !</p></div>`
+  },
+  {
+    id: "b3", emoji: "⏱️", tag: "Bien-être numérique", tagClass: "badge-green",
+    title: "Gérer son temps d'écran", readTime: "5 min", xp: 40,
+    image: "https://api.dicebear.com/7.x/bottts/svg?seed=screentime&backgroundColor=d1fae5&size=200",
+    desc: "Trop d'écran peut affecter le sommeil et les études. Prends des pauses !",
+    content: `<h2>📱 Combien de temps passes-tu sur tes écrans ?</h2><p>Les écrans font partie de notre vie, mais en consommer trop peut avoir des effets négatifs sur ta santé, ton sommeil et tes résultats scolaires. L'objectif n'est pas d'arrêter les écrans, mais de les utiliser <strong>intelligemment</strong>.</p><div class="co-danger-e"><p>⚠️ <strong>Les effets d'un trop plein d'écrans :</strong> Difficultés à s'endormir, manque de concentration en classe, moins de temps pour les activités physiques et les amis...</p></div><h2>🧠 Comment les écrans impactent ton cerveau</h2><p>Les réseaux sociaux et les jeux vidéo sont conçus pour être <strong>addictifs</strong>. Chaque notification déclenche une petite dose de dopamine dans ton cerveau — c'est pourquoi c'est si difficile de s'arrêter !</p><h2>✅ Des habitudes saines à adopter</h2><ul><li>Éteins les écrans 1 heure avant de dormir</li><li>Ne regarde pas ton téléphone pendant les repas</li><li>Définis des plages horaires pour les réseaux sociaux</li><li>Utilise le mode "Ne pas déranger" pendant les devoirs</li></ul><div class="co-tip-e"><p>💡 <strong>Astuce :</strong> Active le bilan d'utilisation sur ton téléphone pour savoir combien de temps tu passes réellement sur chaque application. Tu pourrais être surpris !</p></div>`
+  },
 ];
 
 // ══════════════════════════════════════════════════════════════
@@ -770,6 +1781,17 @@ export default function DashboardEnfantIntermediaire() {
 
   // ── Profil ───────────────────────────────────────────────────
   const [userId, setUserId] = useState(null);
+
+  // ── Recommandations IA (une seule fois par niveau) ──────────────
+  const {
+    recommendations: recoData,
+    loading: recoLoading,
+    showModal: showRecoModal,
+    triggerRecommendation,
+    consultRecommendation,
+    closeModal: closeRecoModal,
+  } = useRecommendationOnce({ userId, role: 'ENFANT', level: 'INTERMEDIAIRE' });
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [profile, setProfile] = useState({
     prenom: tokenUser?.prenom || tokenUser?.name || "",
     nom: tokenUser?.nom || tokenUser?.family_name || "",
@@ -783,11 +1805,26 @@ export default function DashboardEnfantIntermediaire() {
   const [finalQuizQuestions, setFinalQuizQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // ── Progression (persistée localStorage) ─────────────────────
-  const STORAGE_KEY = "cyberkids_intermediaire_progress";
+  // ── Progression (persistée localStorage, clé liée à l'utilisateur) ──
+  // La clé inclut le tokenUser.id pour éviter que deux utilisateurs partagent les mêmes données
+  const tokenUserId = tokenUser?.id || tokenUser?.sub || tokenUser?.userId || null;
+  const STORAGE_KEY = tokenUserId
+    ? `cyberkids_intermediaire_progress_${tokenUserId}`
+    : "cyberkids_intermediaire_progress_guest";
+  const CACHE_VERSION = "v3"; // v3 = clé par utilisateur
+
+  // Nettoyer les anciennes clés globales (migration v2 → v3)
+  React.useEffect(() => {
+    try { localStorage.removeItem("cyberkids_intermediaire_progress"); } catch {}
+  }, []);
+
   const loadProgress = () => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      if (saved._v !== CACHE_VERSION) {
+        localStorage.removeItem(STORAGE_KEY);
+        return { sessions: new Set(), courses: {} };
+      }
       return { sessions: new Set(saved.sessions || []), courses: saved.courses || {} };
     } catch { return { sessions: new Set(), courses: {} }; }
   };
@@ -800,13 +1837,19 @@ export default function DashboardEnfantIntermediaire() {
   const [bonusUnlocked, setBonusUnlocked] = useState(() => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').bonusUnlocked || false; } catch { return false; }
   });
-  const [levelUpUnlocked, setLevelUpUnlocked] = useState(() => {
-    try { const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); return Boolean(d.levelUpUnlocked) || (d.finalQuizDone && (d.finalQuizScore?.score >= Math.ceil((d.finalQuizScore?.total || 10) * 0.7))); } catch { return false; }
-  });
+  // levelUpUnlocked : initialisé à false, la BDD est la seule source de vérité
+  const [levelUpUnlocked, setLevelUpUnlocked] = useState(false);
   const [activeBonusCourse, setActiveBonusCourse] = useState(null);
   const [bonusCompleted, setBonusCompleted] = useState(() => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').bonusCompleted || {}; } catch { return {}; }
   });
+  // Cours optionnels du niveau précédent (DEBUTANT) — toujours accessibles
+  const [debBonusCompleted, setDebBonusCompleted] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('cyberkids_debutant_bonus_read') || '{}'); } catch { return {}; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('cyberkids_debutant_bonus_read', JSON.stringify(debBonusCompleted)); } catch {}
+  }, [debBonusCompleted]);
   const [finalQuizDone, setFinalQuizDone] = useState(() => {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').finalQuizDone || false; } catch { return false; }
   });
@@ -819,6 +1862,7 @@ export default function DashboardEnfantIntermediaire() {
   // Sauvegarder la progression à chaque changement (après toutes les déclarations useState)
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      _v: CACHE_VERSION,
       sessions: [...completed.sessions], courses: completed.courses, xp,
       bonusCompleted, bonusUnlocked, finalQuizDone, finalQuizScore, levelUpUnlocked,
     }));
@@ -839,7 +1883,7 @@ export default function DashboardEnfantIntermediaire() {
       if (Array.isArray(saved) && saved.length > 0) return saved;
     } catch {}
     return [
-      { id: 1, icon: "🛡️", text: "Bienvenue sur CyberKids Academy!", time: "Maintenant", read: false },
+      { id: 1, icon: "🛡️", text: "Bienvenue sur CyberSafe Academy, Kids!", time: "Maintenant", read: false },
       { id: 2, icon: "⭐", text: "Commence ta première session!", time: "Il y a 1 min", read: false },
     ];
   });
@@ -853,6 +1897,7 @@ export default function DashboardEnfantIntermediaire() {
     api.put("/api/notifications/read-all").catch(() => {});
   };
   const addNotification = (text, icon = "🔔") => {
+    if (!text || String(text).trim() === "") return; // ← guard: message vide rejeté par le backend
     setNotifications(p => {
       if (p.slice(0, 5).some(n => n.text === text)) return p;
       const updated = [{ id: Date.now(), icon, text, time: "À l'instant", read: false }, ...p.slice(0, 9)];
@@ -879,6 +1924,21 @@ export default function DashboardEnfantIntermediaire() {
         const d = res.data;
         if (d?.id != null) {
           setUserId(d.id);
+
+          // ── Sécurité multi-utilisateur : si l'userId BDD diffère du tokenUserId,
+          // vider tous les états locaux avant de charger la progression BDD ──
+          if (tokenUserId && String(d.id) !== String(tokenUserId)) {
+            setCompleted({ sessions: new Set(), courses: {} });
+            setXp(0);
+            setBonusCompleted({});
+            setBonusUnlocked(false);
+            setFinalQuizDone(false);
+            setFinalQuizScore(null);
+            setLevelUpUnlocked(false);
+            // Supprimer les clés localStorage de l'ancien utilisateur
+            try { localStorage.removeItem(STORAGE_KEY); } catch {}
+          }
+
           await loadProgressionFromDB(d.id);
         }
         const lsPrenom = localStorage.getItem('userPrenom') || "";
@@ -922,16 +1982,9 @@ export default function DashboardEnfantIntermediaire() {
           const progRes = await api.get("/api/sessions/my");
           const d = progRes.data || {};
 
-          // Sessions complétées: FUSIONNER avec localStorage (ne jamais écraser)
-          const enrolledIds = d.completedSessionIds || [];
-          if (enrolledIds.length > 0) {
-            const newIndices = new Set();
-            enriched.forEach((ses, idx2) => {
-              if (enrolledIds.includes(ses.id)) newIndices.add(idx2);
-            });
-            if (newIndices.size > 0)
-              setCompleted(p => ({ ...p, sessions: new Set([...p.sessions, ...newIndices]) }));
-          }
+          // Note: enrolledSessionIds = sessions auxquelles l'enfant est inscrit,
+          // PAS les sessions complétées. La complétion réelle est chargée via
+          // /api/progression/INTERMEDIAIRE (loadProgressionFromDB).
 
           const completedCoursIds = d.completedCoursIds || [];
           if (completedCoursIds.length > 0) {
@@ -956,18 +2009,27 @@ export default function DashboardEnfantIntermediaire() {
           }
 
           // Charger notifications depuis endpoint dédié (max 10)
+          // Guard : première connexion (inscription) → supprimer les notifs auto et retirer le flag
           try {
-            const notifRes = await api.get("/api/notifications");
-            const notifs = Array.isArray(notifRes.data) ? notifRes.data.slice(0, 10).map(n => ({
-              id:   n.id,
-              icon: n.icon || "🔔",
-              text: n.message || n.text || "",
-              time: n.createdAt ? new Date(n.createdAt).toLocaleDateString("fr-FR") : "Récemment",
-              read: n.isRead || n.read || false,
-            })) : [];
-            if (notifs.length > 0) {
-              setNotifications(notifs);
-              try { localStorage.setItem('cyberkids_notifications', JSON.stringify(notifs)); } catch {}
+            const isNewUser = localStorage.getItem('cyberkids_new_user') === 'true';
+            if (isNewUser) {
+              try { await api.delete('/api/notifications/all'); } catch (_) {}
+              localStorage.removeItem('cyberkids_new_user');
+              setNotifications([]);
+              localStorage.removeItem('cyberkids_notifications');
+            } else {
+              const notifRes = await api.get("/api/notifications");
+              const notifs = Array.isArray(notifRes.data) ? notifRes.data.slice(0, 10).map(n => ({
+                id:   n.id,
+                icon: n.icon || "🔔",
+                text: n.message || n.text || "",
+                time: n.createdAt ? new Date(n.createdAt).toLocaleDateString("fr-FR") : "Récemment",
+                read: n.isRead || n.read || false,
+              })) : [];
+              if (notifs.length > 0) {
+                setNotifications(notifs);
+                try { localStorage.setItem('cyberkids_notifications', JSON.stringify(notifs)); } catch {}
+              }
             }
           } catch (ne) { /* fallback localStorage */ }
 
@@ -975,22 +2037,28 @@ export default function DashboardEnfantIntermediaire() {
           console.warn("Progression non chargée:", e.message);
         }
 
-        // Quiz final — dernière session
+        // Quiz final — agrégation de 15 questions depuis TOUS les quiz FINAL des sessions
         if (enriched.length > 0) {
-          const lastSession = enriched[enriched.length - 1];
           try {
-            const quizzesRes = await api.get(`/api/quizzes?sessionId=${lastSession.id}`);
-            const allQuizzes = Array.isArray(quizzesRes.data) ? quizzesRes.data : [];
-            const finalQuiz = allQuizzes.find(q => q.type === "FINAL");
-            if (finalQuiz?.id) {
-              const qs = finalQuiz.questions || [];
-              if (qs.length > 0) {
-                setFinalQuizQuestions(qs);
-              } else {
-                const fqRes = await api.get(`/api/questions/dto?quizId=${finalQuiz.id}`);
-                setFinalQuizQuestions(Array.isArray(fqRes.data) ? fqRes.data : []);
-              }
+            const allFinalQuestions = [];
+            for (const ses of enriched) {
+              try {
+                const quizzesRes = await api.get(`/api/quizzes?sessionId=${ses.id}`);
+                const allQuizzes = Array.isArray(quizzesRes.data) ? quizzesRes.data : [];
+                const finalQuiz = allQuizzes.find(q => q.type === "FINAL");
+                if (finalQuiz?.id) {
+                  let qs = finalQuiz.questions || [];
+                  if (qs.length === 0) {
+                    const fqRes = await api.get(`/api/questions/dto?quizId=${finalQuiz.id}`);
+                    qs = Array.isArray(fqRes.data) ? fqRes.data : [];
+                  }
+                  allFinalQuestions.push(...qs);
+                }
+              } catch { /* ignorer les erreurs par session */ }
             }
+            // Mélanger et sélectionner 15 questions max
+            const shuffled = allFinalQuestions.sort(() => Math.random() - 0.5);
+            setFinalQuizQuestions(shuffled.slice(0, 15));
           } catch (e) {
             console.warn("Quiz final non chargé:", e.message);
           }
@@ -1066,6 +2134,7 @@ export default function DashboardEnfantIntermediaire() {
       if (d.levelUpUnlocked) setLevelUpUnlocked(true);
 
     } catch (e) { console.warn("Chargement progression BDD:", e.message); }
+
   };
 
   const enrollInSession = async (backendSessionId) => {
@@ -1098,6 +2167,17 @@ export default function DashboardEnfantIntermediaire() {
   const submitFinalQuiz = async (answersObj) => {
     if (!userId || !answersObj) return;
     try {
+      // Sauvegarder chaque réponse dans user_answers
+      const savePromises = Object.values(answersObj).map(a =>
+        api.post("/api/sessions/pro/save-answer", {
+          questionId:     a.questionId,
+          selectedOption: a.optionId ? String(a.optionId) : "",
+          isCorrect:      a.isCorrect ?? false,
+          competenceType: a.competenceType || "quiz-final-intermediaire",
+        }).catch(() => {})
+      );
+      await Promise.all(savePromises);
+
       const payload = Object.values(answersObj).map(a => ({ questionId: a.questionId, answerOption: a.optionId }));
       const lastSession = sessions[sessions.length - 1];
       if (lastSession?.id) {
@@ -1184,12 +2264,35 @@ export default function DashboardEnfantIntermediaire() {
   };
 
   const handleFinalQuiz = async (score, total, answersObj) => {
+    const passed = total > 0 && (score / total) >= 0.7;
+
+    // ── Générer la recommandation IA à la 1ère tentative (même si score < 70%) ──
+    triggerRecommendation();
+
+    if (!passed) return;
+
     setFinalQuizScore({ score, total });
     setFinalQuizDone(true);
     setBonusUnlocked(true);
+    setLevelUpUnlocked(true);
     setShowFinalQuiz(false);
     await submitFinalQuiz(answersObj);
-    // Sauvegarder en BDD immédiatement avec les nouvelles valeurs
+
+    addNotification("Niveau suivant débloqué!", "🚀");
+
+    if (userId) {
+      try {
+        await api.post("/api/scores", {
+          user: { id: userId },
+          score: Math.round((score / total) * 100),
+          label: "Quiz Final Niveau INTERMEDIAIRE",
+          datePassage: new Date().toISOString(),
+        });
+      } catch (e) { console.warn("Labeled score non sauvegardé:", e.message); }
+    }
+
+    await updateUserLevel("EXPERT");
+
     if (userId) {
       try {
         await api.post("/api/progression/INTERMEDIAIRE", {
@@ -1201,14 +2304,9 @@ export default function DashboardEnfantIntermediaire() {
           finalQuizDone:     true,
           finalQuizScore:    score,
           finalQuizTotal:    total,
-          levelUpUnlocked:   score >= Math.ceil(total * 0.7),
+          levelUpUnlocked:   true,
         });
       } catch(e) { console.warn("Save final quiz:", e.message); }
-    }
-    if (score >= Math.ceil(total * 0.7)) {
-      setLevelUpUnlocked(true);
-      addNotification("Niveau suivant débloqué!", "🚀");
-      await updateUserLevel("EXPERT");
     }
     boom();
   };
@@ -1235,7 +2333,21 @@ export default function DashboardEnfantIntermediaire() {
   };
 
   const onLogout = () => { localStorage.removeItem("accessToken"); localStorage.removeItem("userLevel"); routerNavigate("/"); };
-  const onLevelUp = () => { localStorage.setItem("userLevel", "expert"); routerNavigate("/DashboardEnfantExpert"); };
+  const onLevelUp = async () => {
+    try {
+      // Verify with backend that level upgrade is legitimate before navigating
+      await updateUserLevel("EXPERT");
+      localStorage.setItem("userLevel", "expert");
+      try {
+        const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...d, hasLeveledUp: true }));
+      } catch {}
+      routerNavigate("/DashboardEnfantExpert");
+    } catch (err) {
+      console.error("[onLevelUp] Backend rejected level upgrade:", err);
+      // Do not navigate — backend validation failed
+    }
+  };
 
   const navLabel = () => {
     if (showFinalQuiz) return "🏆 Quiz Final";
@@ -1243,7 +2355,7 @@ export default function DashboardEnfantIntermediaire() {
     if (subView === "course" && activeCourse) return activeCourse.title;
     if (subView === "quiz") return `🎯 Quiz — ${activeSession?.title}`;
     if (activeSession) return activeSession.title;
-    return { dashboard: "🏠 Dashboard", sessions: "📚 Sessions", modules: "🧩 Modules", competences: "🧠 Compétences", achievements: "🏅 Achievements", activite: "📊 Activité" }[activeView] || "🏠 Dashboard";
+    return { dashboard: "🏠 Dashboard", sessions: "📚 Sessions", modules: "📖 Cours Optionnels", competences: "🧠 Compétences", achievements: "🏅 Achievements", activite: "📊 Activité" }[activeView] || "🏠 Dashboard";
   };
 
   const canGoBack = showFinalQuiz || (activeSessionId !== null) || (subView !== "home");
@@ -1319,6 +2431,7 @@ export default function DashboardEnfantIntermediaire() {
                 });
               }
               completeCourse(activeSession.id, activeCourse.id, activeCourse.xp || 0);
+              setActiveCourseId(null);
               setSubView("home");
             }}
           />
@@ -1337,7 +2450,7 @@ export default function DashboardEnfantIntermediaire() {
           <div style={{ maxWidth: 600, margin: "0 auto" }}>
             <div style={{ background: "rgba(255,255,255,0.95)", borderRadius: 22, padding: "22px", textAlign: "center" }}>
               <div style={{ color: "#aaa", marginBottom: 12 }}>Aucune question disponible pour cette session.</div>
-              <button onClick={() => completeSession(activeSession.id)} style={gBtn(activeSession.color)}>Valider la Session ➜</button>
+              <button onClick={() => { completeSession(activeSession.id); }} style={gBtn(activeSession.color)}>Valider la Session ➜</button>
             </div>
           </div>
         );
@@ -1424,14 +2537,58 @@ export default function DashboardEnfantIntermediaire() {
     if (activeView === "achievements") return <AchievementsView sessions={sessions} completed={completed} finalQuizDone={finalQuizDone} color={THEME.color} />;
     if (activeView === "activite") return <ActiviteView sessions={sessions} completed={completed} xp={xp} color={THEME.color} />;
     if (activeView === "competences") return <CompetencesView sessions={sessions} completed={completed} />;
-    if (activeView === "modules" || activeView === "sessions") return (
+    if (activeView === "cours-debutant") return (
+      <CoursOptionnels
+        bonusCourses={BONUS_COURSES}
+        bonusCompleted={bonusCompleted}
+        debBonusCourses={DEBUTANT_BONUS_COURSES}
+        debBonusCompleted={debBonusCompleted}
+        finalQuizDone={true}
+        color="rgb(124,58,237)"
+        onMarkRead={(id, xpVal) => {
+          const newBonus = { ...bonusCompleted, [id]: true };
+          const newXp = xp + (xpVal || 30);
+          setBonusCompleted(newBonus);
+          setXp(newXp);
+          setBonusUnlocked(true);
+          if (userId) api.post("/api/progression/INTERMEDIAIRE", {
+            completedSessions: [...completed.sessions], courses: completed.courses,
+            bonusCompleted: newBonus, bonusUnlocked: true, xp: newXp,
+            finalQuizDone, finalQuizScore: finalQuizScore?.score || 0, finalQuizTotal: finalQuizScore?.total || 0, levelUpUnlocked,
+          }).catch(() => {});
+        }}
+        onMarkDebRead={(id) => setDebBonusCompleted(prev => ({ ...prev, [id]: true }))}
+      />
+    );
+        if (activeView === "modules") return (
+      <CoursOptionnels
+        bonusCourses={BONUS_COURSES}
+        bonusCompleted={bonusCompleted}
+        debBonusCourses={DEBUTANT_BONUS_COURSES}
+        debBonusCompleted={debBonusCompleted}
+        finalQuizDone={finalQuizDone}
+        color={THEME.color}
+        onMarkRead={(id, xpVal) => {
+          const newBonus = { ...bonusCompleted, [id]: true };
+          const newXp = xp + (xpVal || 30);
+          setBonusCompleted(newBonus);
+          setXp(newXp);
+          setBonusUnlocked(true);
+          if (userId) api.post("/api/progression/INTERMEDIAIRE", {
+            completedSessions: [...completed.sessions], courses: completed.courses,
+            bonusCompleted: newBonus, bonusUnlocked: true, xp: newXp,
+            finalQuizDone, finalQuizScore: finalQuizScore?.score || 0, finalQuizTotal: finalQuizScore?.total || 0, levelUpUnlocked,
+          }).catch(() => {});
+        }}
+        onMarkDebRead={(id) => setDebBonusCompleted(prev => ({ ...prev, [id]: true }))}
+      />
+    );
+    if (activeView === "sessions") return (
       <div style={{ animation: "fadeUp 0.4s ease both" }}>
         <div style={{ fontFamily: "'Baloo 2',cursive", fontSize: "0.9rem", color: "#aaa", marginBottom: 14 }}>🎮 SESSIONS D'APPRENTISSAGE</div>
         <SessionsList sessions={sessions} completed={completed} onSelect={selectSession} getProgress={getProgress} />
       </div>
     );
-
-    // Dashboard principal
     return (
       <div style={{ animation: "fadeUp 0.4s ease both" }}>
         {/* Hero */}
@@ -1507,7 +2664,15 @@ export default function DashboardEnfantIntermediaire() {
           <div style={{ marginTop: 14, padding: "18px", borderRadius: 20, background: "linear-gradient(135deg,#d1fae5,#a7f3d0)", border: "2px solid #6ee7b7", textAlign: "center" }}>
             <div style={{ fontSize: "2rem", marginBottom: 6 }}>🎊🏆🎊</div>
             <div style={{ fontFamily: "'Baloo 2',cursive", fontSize: "1.2rem", color: "#065f46", marginBottom: 4 }}>Niveau Intermédiaire Accompli!</div>
-            <div style={{ fontSize: "0.82rem", color: "#047857" }}>Score: {finalQuizScore?.score}/{finalQuizScore?.total} {levelUpUnlocked ? "· Niveau suivant débloqué! ⬆️" : ""}</div>
+            <div style={{ fontSize: "0.82rem", color: "#047857", marginBottom: 10 }}>Score: {finalQuizScore?.score}/{finalQuizScore?.total} {levelUpUnlocked ? "· Niveau suivant débloqué! ⬆️" : ""}</div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              <button onClick={() => consultRecommendation()} style={{ padding: "8px 16px", borderRadius: 99, background: "#10b981", color: "#fff", fontFamily: "'Fredoka One',cursive", fontSize: "0.8rem", border: "none", cursor: "pointer" }}>
+                📋 Consulter recommandation
+              </button>
+              <button onClick={() => setShowHistoryModal(true)} style={{ padding: "8px 16px", borderRadius: 99, background: "#6366f1", color: "#fff", fontFamily: "'Fredoka One',cursive", fontSize: "0.8rem", border: "none", cursor: "pointer" }}>
+                📚 Historique recommandations
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -1520,6 +2685,27 @@ export default function DashboardEnfantIntermediaire() {
       {showConfetti && <Confetti />}
       {badgePop && <BadgePopup session={badgePop} />}
       {showProfile && <ProfileModal profile={profile || {}} onSave={onProfileSave} onClose={() => setShowProfile(false)} color={THEME.color} />}
+
+      {/* ── Modal Recommandations IA ── */}
+      {(showRecoModal || recoLoading) && (
+        <LLMRecommendationsModal
+          data={recoData}
+          profil="ENFANT"
+          niveau="INTERMEDIAIRE"
+          onClose={closeRecoModal}
+          onNextLevel={levelUpUnlocked ? onLevelUp : null}
+        />
+      )}
+
+      {/* ── Modal Historique Recommandations ── */}
+      {showHistoryModal && (
+        <RecommendationsHistoryModal
+          userId={userId}
+          profil="ENFANT"
+          niveau="INTERMEDIAIRE"
+          onClose={() => setShowHistoryModal(false)}
+        />
+      )}
 
       <div style={{ display: "flex", height: "100vh", overflow: "hidden", background: THEME.bg }}>
         <SharedSidebar
@@ -1601,6 +2787,9 @@ export default function DashboardEnfantIntermediaire() {
           </div>
         </div>
       </div>
+
+      {/* CyberBot — Assistant Cybersécurité */}
+      <ChatbotButton accentColor={THEME.color} position={{ bottom: 24, right: 24 }} />
     </>
   );
 }

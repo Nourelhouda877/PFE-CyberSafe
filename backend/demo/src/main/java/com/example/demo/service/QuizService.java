@@ -53,6 +53,10 @@ public class QuizService {
         return quizRepository.findBySessionProfilAndSessionNiveau(profil, niveau);
     }
 
+    public List<Quiz> getQuizzesByProfil(com.example.demo.enums.Profil profil) {
+        return quizRepository.findBySessionProfil(profil);
+    }
+
     // ─── DTO Methods (for Frontend) ──────────────────────────
 
     /**
@@ -116,4 +120,6 @@ public class QuizService {
             .collect(Collectors.toList());
     }
 }
+
+
 

@@ -35,7 +35,7 @@ public class ProgressionController {
     private final UserAnswerService userAnswerService;
     private final QuestionRepository questionRepository;
     private final JwtUtil jwtUtil;
-    private final ScoreRepository scoreRepository; // ✅ Ajout
+    private final ScoreRepository scoreRepository;
 
     public ProgressionController(
             SessionRepository sessionRepository,
@@ -108,6 +108,20 @@ public class ProgressionController {
 
     /**
      * GET /api/sessions/pro/progression
+     *
+     * ✅ FIX : Le déblocage utilise user.niveau (BDD) comme source de vérité principale.
+     *
+     * Problème précédent :
+     *   - L'unlock était calculé uniquement depuis completed (qui exige finalQuizPassed).
+     *   - Si le label du quiz final ne matchait pas exactement → finalQuizPassed = false
+     *     même après un 80% → INTERMEDIAIRE restait verrouillé.
+     *   - user.niveau en BDD était déjà INTERMEDIAIRE (mis à jour par completeLevelAndAdvance)
+     *     mais la carte ignorait cette info.
+     *
+     * Nouvelle logique :
+     *   - unlocked[INTERMEDIAIRE] = debCompleted || userNiveau >= INTERMEDIAIRE
+     *   - unlocked[EXPERT]        = interCompleted || userNiveau == EXPERT
+     *   - Les deux sources (score+sessions ET niveau BDD) sont combinées en OR.
      */
     @GetMapping("/pro/progression")
     public ResponseEntity<?> getProLevelProgression(Authentication authentication) {
@@ -119,25 +133,81 @@ public class ProgressionController {
         if (user == null)
             return ResponseEntity.status(404).body(new ApiResponse(false, "Utilisateur non trouvé"));
 
-        try {
-            Map<String, Object> progression = progressionService.getUserLevelProgression(user.getId());
-            enrichWithFinalQuizData(progression, user.getId());
+        // Niveau BDD de l'utilisateur — source de vérité pour le déblocage
+        String userNiveauStr = user.getNiveau() != null ? user.getNiveau().name() : "DEBUTANT";
+        boolean userIsInterOrAbove = user.getNiveau() == Niveau.INTERMEDIAIRE || user.getNiveau() == Niveau.EXPERT;
+        boolean userIsExpert       = user.getNiveau() == Niveau.EXPERT;
 
-            // ✅ Toujours inclure le niveau du token comme source de vérité pour le déblocage
-            progression.put("userNiveau", user.getNiveau() != null ? user.getNiveau().name() : "DEBUTANT");
+        try {
+            // ═══════════════ DEBUG TEMPORAIRE ═══════════════
+            List<Session> allSessions = sessionRepository.findAll();
+            System.out.println("=== DEBUG TOTAL SESSIONS EN BASE: " + allSessions.size());
+            for (Session s : allSessions.subList(0, Math.min(5, allSessions.size()))) {
+                System.out.println("  Session id=" + s.getId() + " niveau=" + s.getNiveau() + " profil=" + s.getProfil());
+            }
+            List<Session> proDebSessions = sessionRepository.findByProfilAndNiveauOrderByOrdre(
+                com.example.demo.enums.Profil.PROFESSIONNEL, com.example.demo.enums.Niveau.DEBUTANT);
+            System.out.println("=== DEBUG findByProfilAndNiveauOrderByOrdre DEBUTANT/PRO: " + proDebSessions.size());
+            List<com.example.demo.entity.Score> userScores = scoreRepository.findByUserId(user.getId());
+            System.out.println("=== DEBUG SCORES USER " + user.getId() + ": " + userScores.size());
+            for (com.example.demo.entity.Score sc : userScores.subList(0, Math.min(5, userScores.size()))) {
+                System.out.println("  Score id=" + sc.getId() + " sessionId=" + sc.getSessionId() + " label=" + sc.getLabel());
+            }
+            // ═══════════════ FIN DEBUG ═══════════════
+            Map<String, Object> progression = progressionService.getUserLevelProgression(user.getId());
+
+            // Récupérer completed calculé par le service
+            @SuppressWarnings("unchecked")
+            Map<String, Object> debData   = (Map<String, Object>) progression.get("DEBUTANT");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> interData = (Map<String, Object>) progression.get("INTERMEDIAIRE");
+
+            boolean debCompleted   = debData   != null && Boolean.TRUE.equals(debData.get("completed"));
+            boolean interCompleted = interData != null && Boolean.TRUE.equals(interData.get("completed"));
+
+            // ✅ FIX PRINCIPAL : unlocked = completed (scores) OR user.niveau (BDD)
+            // Les deux sources sont combinées → si l'une dit "débloqué", c'est débloqué.
+            Map<String, Boolean> unlocked = new java.util.HashMap<>();
+            unlocked.put("DEBUTANT",      true);
+            unlocked.put("INTERMEDIAIRE", debCompleted   || userIsInterOrAbove);
+            unlocked.put("EXPERT",        interCompleted || userIsExpert);
+            progression.put("unlocked", unlocked);
+
+            // currentLevel cohérent avec unlocked
+            String currentLevel;
+            if (interCompleted || userIsExpert) currentLevel = "EXPERT";
+            else if (debCompleted || userIsInterOrAbove) currentLevel = "INTERMEDIAIRE";
+            else currentLevel = "DEBUTANT";
+            progression.put("currentLevel", currentLevel);
+
+            // Toujours exposer userNiveau pour que le frontend puisse l'utiliser en fallback
+            progression.put("userNiveau", userNiveauStr);
 
             return ResponseEntity.ok(progression);
+
         } catch (Exception e) {
-            // Retourner une progression minimale plutôt qu'une erreur 400/500
+            // Fallback minimal mais correct — toujours basé sur user.niveau en BDD
             Map<String, Object> fallback = new java.util.HashMap<>();
-            String userNiveau = user.getNiveau() != null ? user.getNiveau().name() : "DEBUTANT";
-            fallback.put("userNiveau", userNiveau);
-            fallback.put("currentLevel", userNiveau);
+            fallback.put("userNiveau",    userNiveauStr);
+            fallback.put("currentLevel",  userNiveauStr);
+
             Map<String, Boolean> unlocked = new java.util.HashMap<>();
-            unlocked.put("DEBUTANT", true);
-            unlocked.put("INTERMEDIAIRE", user.getNiveau() == Niveau.INTERMEDIAIRE || user.getNiveau() == Niveau.EXPERT);
-            unlocked.put("EXPERT", user.getNiveau() == Niveau.EXPERT);
+            unlocked.put("DEBUTANT",      true);
+            unlocked.put("INTERMEDIAIRE", userIsInterOrAbove);
+            unlocked.put("EXPERT",        userIsExpert);
             fallback.put("unlocked", unlocked);
+
+            // Données minimales par niveau pour éviter NullPointerException côté frontend
+            for (String niv : new String[]{"DEBUTANT", "INTERMEDIAIRE", "EXPERT"}) {
+                Map<String, Object> lvl = new java.util.HashMap<>();
+                lvl.put("answered", 0);
+                lvl.put("total", 0);
+                lvl.put("completed", false);
+                lvl.put("percentage", 0);
+                lvl.put("finalQuizDone", false);
+                fallback.put(niv, lvl);
+            }
+
             return ResponseEntity.ok(fallback);
         }
     }
@@ -159,16 +229,23 @@ public class ProgressionController {
 
         try {
             Niveau niveauEnum = Niveau.valueOf(niveau.toUpperCase());
-            // ✅ Vérifier via Score (quiz final) plutôt que UserAnswer
             boolean completed = isFinalQuizDoneForLevel(user.getId(), niveauEnum);
-            boolean unlocked = progressionService.isLevelUnlocked(user.getId(), niveauEnum);
+            boolean unlocked  = progressionService.isLevelUnlocked(user.getId(), niveauEnum);
+
+            // ✅ FIX : combiner avec user.niveau pour l'unlock
+            if (!unlocked) {
+                if (niveauEnum == Niveau.INTERMEDIAIRE)
+                    unlocked = user.getNiveau() == Niveau.INTERMEDIAIRE || user.getNiveau() == Niveau.EXPERT;
+                else if (niveauEnum == Niveau.EXPERT)
+                    unlocked = user.getNiveau() == Niveau.EXPERT;
+            }
 
             return ResponseEntity.ok(Map.of(
-                    "niveau", niveauEnum.toString(),
+                    "niveau",    niveauEnum.toString(),
                     "completed", completed,
-                    "unlocked", unlocked,
-                    "answered", progressionService.getAnsweredQuestionsForLevel(user.getId(), niveauEnum),
-                    "total", progressionService.getTotalQuestionsForLevel(niveauEnum)
+                    "unlocked",  unlocked,
+                    "answered",  progressionService.getAnsweredQuestionsForLevel(user.getId(), niveauEnum),
+                    "total",     progressionService.getTotalQuestionsForLevel(niveauEnum)
             ));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new ApiResponse(false, "Niveau invalide: " + niveau));
@@ -177,8 +254,7 @@ public class ProgressionController {
 
     /**
      * POST /api/sessions/pro/level-complete/{niveau}
-     * ✅ CORRIGÉ : avance toujours au niveau suivant si l'utilisateur est authentifié.
-     * Le quiz final est sauvegardé en asynchrone côté frontend - on ne bloque plus sur ce check.
+     * ✅ SÉCURISÉ : avance au niveau suivant UNIQUEMENT si le quiz final est réussi avec score ≥ 70%.
      */
     @PostMapping("/pro/level-complete/{niveau}")
     public ResponseEntity<?> completeLevelAndAdvance(
@@ -196,13 +272,20 @@ public class ProgressionController {
         try {
             Niveau niveauEnum = Niveau.valueOf(niveau.toUpperCase());
 
+            // ✅ Vérifier que le quiz final de ce niveau a bien été réussi avec score ≥ 70%
+            boolean quizPassed = hasPassed70(user.getId(), niveauEnum);
+            if (!quizPassed) {
+                return ResponseEntity.status(403).body(new ApiResponse(false,
+                    "Le niveau " + niveauEnum.name() + " n'est pas débloqué : "
+                    + "le quiz final doit être réussi avec un score ≥ 70%."));
+            }
+
             // Déterminer le niveau suivant
             Niveau nextLevel = null;
             if (niveauEnum == Niveau.DEBUTANT)           nextLevel = Niveau.INTERMEDIAIRE;
             else if (niveauEnum == Niveau.INTERMEDIAIRE) nextLevel = Niveau.EXPERT;
 
             if (nextLevel == null) {
-                // Expert = dernier niveau
                 return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", "Félicitations ! Vous avez terminé tous les niveaux PRO",
@@ -213,16 +296,15 @@ public class ProgressionController {
                 ));
             }
 
-            // ✅ Passer au niveau suivant en BDD seulement si pas déjà à ce niveau ou au-delà
+            // Passer au niveau suivant en BDD seulement si pas déjà à ce niveau ou au-delà
             boolean alreadyAdvanced = user.getNiveau() != null &&
-                (user.getNiveau() == nextLevel || user.getNiveau() == Niveau.EXPERT
-                    && nextLevel == Niveau.INTERMEDIAIRE);
+                (user.getNiveau() == nextLevel ||
+                 (user.getNiveau() == Niveau.EXPERT && nextLevel == Niveau.INTERMEDIAIRE));
             if (!alreadyAdvanced) {
                 user.setNiveau(nextLevel);
                 userRepository.save(user);
             }
 
-            // ✅ Générer un nouveau token avec le niveau mis à jour
             String newToken = jwtUtil.generateToken(user);
 
             return ResponseEntity.ok(Map.of(
@@ -236,6 +318,26 @@ public class ProgressionController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new ApiResponse(false, "Niveau invalide: " + niveau));
         }
+    }
+
+    /**
+     * Vérifie si l'utilisateur a réussi le quiz final d'un niveau avec score ≥ 70%.
+     * Accepte TOUS les formats de labels utilisés par les différents dashboards frontend.
+     *
+     * Labels réels observés :
+     *   DashboardProDebutant.jsx     → "Quiz Final — Pro Débutant"
+     *   DashboardProIntermediare.jsx → "Quiz Final — Niveau Intermédiaire"
+     *   DashboardProExpert.jsx       → "Quiz Final Niveau Expert — Professionnel"
+     *   ProDashboardCore.jsx         → "Quiz Final Niveau Débutant"
+     */
+    private boolean hasPassed70(Long userId, Niveau niveau) {
+        List<String> keywords = switch (niveau) {
+            case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
+            case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
+            case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
+        };
+        return keywords.stream()
+            .anyMatch(kw -> scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, kw));
     }
 
     /**
@@ -285,41 +387,22 @@ public class ProgressionController {
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────
 
-    /**
-     * ✅ Vérifie si le quiz final d'un niveau est complété via la table scores
-     */
     private boolean isFinalQuizDoneForLevel(Long userId, Niveau niveau) {
         try {
-            String labelKeyword = switch (niveau) {
-                case DEBUTANT      -> "Quiz Final Niveau D";    // Capture "Quiz Final Niveau Débutant"
-                case INTERMEDIAIRE -> "Niveau Int";             // Capture "Niveau Intermédiaire" sans le tiret spécial
-                case EXPERT        -> "Quiz Final Niveau E";    // Capture "Quiz Final Niveau Expert"
+            List<String> keywords = switch (niveau) {
+                case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
+                case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
+                case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
             };
-            return scoreRepository.existsByUserIdAndLabelContaining(userId, labelKeyword);
+            return keywords.stream()
+                .anyMatch(kw -> scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, kw));
         } catch (Exception e) {
-            // En cas d'erreur DB, ne pas bloquer la progression
             return false;
         }
     }
 
-    /**
-     * ✅ Enrichit la progression avec les données du quiz final depuis scores
-     */
     @SuppressWarnings("unchecked")
     private void enrichWithFinalQuizData(Map<String, Object> progression, Long userId) {
-        for (Niveau niveau : Niveau.values()) {
-            boolean finalDone = isFinalQuizDoneForLevel(userId, niveau);
-            Object levelObj = progression.get(niveau.name());
-            if (levelObj instanceof Map) {
-                ((Map<String, Object>) levelObj).put("finalQuizDone", finalDone);
-                // Si le quiz final est fait, le niveau est complété
-                if (finalDone) {
-                    ((Map<String, Object>) levelObj).put("completed", true);
-                }
-            }
-        }
-
-        // Recalculer unlocked et currentLevel avec les données enrichies
         Map<String, Object> deb  = (Map<String, Object>) progression.get("DEBUTANT");
         Map<String, Object> inter = (Map<String, Object>) progression.get("INTERMEDIAIRE");
 
@@ -352,3 +435,25 @@ public class ProgressionController {
         return null;
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

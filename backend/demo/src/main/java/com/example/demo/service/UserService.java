@@ -2,7 +2,6 @@ package com.example.demo.service;
 
 import java.util.List;
 
-import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 
 import com.example.demo.entity.User;
@@ -21,7 +20,7 @@ public class UserService {
         this.scoreRepository = scoreRepository;
     }
 
-    public User createUser(@NonNull User user){
+    public User createUser(User user){
         return userRepository.save(user);
     }
 
@@ -41,10 +40,12 @@ public class UserService {
         userRepository.deleteById(id);
     }
 
+    // Extra: Find by Profil and Niveau
     public List<User> findByProfilAndNiveau(String profil, String niveau){
         return userRepository.findByProfilAndNiveau(profil, niveau);
     }
 
+    // Update user niveau by email
     public User updateNiveauByEmail(String email, com.example.demo.enums.Niveau niveau) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -57,12 +58,12 @@ public class UserService {
                 .orElseThrow(() -> new RuntimeException("User not found"));
     }
 
-    /** Update nom, email, profession uniquement (prenom et age ne sont plus exposés) */
+    /** Update only nom, prenom, email for the given user. */
     public User updateProfile(Long id, UpdateProfileRequest request) {
         User user = getUser(id);
         if (request.getNom() != null) user.setNom(request.getNom());
+        if (request.getPrenom() != null) user.setPrenom(request.getPrenom());
         if (request.getEmail() != null) user.setEmail(request.getEmail());
-        if (request.getProfession() != null) user.setProfession(request.getProfession());
         return userRepository.save(user);
     }
 

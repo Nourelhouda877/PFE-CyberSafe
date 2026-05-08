@@ -24,6 +24,7 @@
     "vite": "^7.2.4"
   },
   "dependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "axios": "^1.5.0",
     "lucide-react": "^0.263.1",
     "react": "^18.2.0",

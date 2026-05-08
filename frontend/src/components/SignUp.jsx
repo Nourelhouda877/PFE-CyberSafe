@@ -78,7 +78,7 @@ export default function SignUp() {
       const payload = {
         email, password, prenom, nom,
         profil, role: profil,
-        niveau: 'DEBUTANT',
+        // niveau omitted: quiz determines it
         profession: profil === 'PROFESSIONNEL' ? profession : '',
         age: profil === 'ENFANT' ? (age ? parseInt(age) : null) : null,
       };

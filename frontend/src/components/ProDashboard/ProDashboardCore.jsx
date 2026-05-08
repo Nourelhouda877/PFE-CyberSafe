@@ -8,6 +8,7 @@ import { buildDashboardStyles, Ic, buildParcours, buildLevelQuizQuestions } from
 import ProfileModal from './ProfileModal';
 import LevelUpModal from './LevelUpModal';
 import ProProgressionService from '../../services/ProProgressionService';
+import ProgressionEventService from '../../services/ProgressionEventService';
 import {
   saveNiveauQuizScore, saveQuizAnswers, saveSessionScore,
   saveSessionQuizAnswers, enrollUserInSession, fetchUserProfile,
@@ -236,7 +237,9 @@ function FinalLevelQuizView({ parcours: allParcours, userId, niveau, levelLabel,
   };
 
   if (phase === 'intro') {
-    if (finalQuizDone) return (
+    // N'afficher "déjà complété" que si le quiz a été réussi (≥70%)
+    const alreadyPassed = finalQuizDone && initialScore && (initialScore.pct ?? 0) >= 70;
+    if (alreadyPassed) return (
       <div className="as" style={{ maxWidth: 580, margin: '0 auto' }}>
         <div className="card" style={{ padding: '40px 36px', borderColor: 'rgba(52,211,153,0.25)', background: 'rgba(52,211,153,0.02)', textAlign: 'center' }}>
           <div style={{ fontSize: 56, marginBottom: 14 }}>🏆</div>
@@ -271,7 +274,7 @@ function FinalLevelQuizView({ parcours: allParcours, userId, niveau, levelLabel,
             {Ic.clock('#f87171', 13)}<span style={{ fontSize: 12, color: '#f87171', fontWeight: 600 }}>{TIMER_SECONDS}s par question — le temps écoulé compte comme une mauvaise réponse</span>
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 8, background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.22)', marginBottom: 20 }}>
-            <span style={{ fontSize: 13 }}>⚠️</span><span style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>Une seule tentative autorisée</span>
+            <span style={{ fontSize: 13 }}>🎯</span><span style={{ fontSize: 12, color: '#fbbf24', fontWeight: 600 }}>Score minimum requis : 70% — Tentatives illimitées</span>
           </div>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
             <button className="btn btn-primary btn-lg" onClick={() => setPhase('quiz')} style={{ minWidth: 200 }}>{Ic.arrow()} Commencer le quiz final</button>
@@ -286,18 +289,22 @@ function FinalLevelQuizView({ parcours: allParcours, userId, niveau, levelLabel,
     const finalScore = QUESTIONS.reduce((acc, q, i) => { const ans = answers[i]; return acc + (ans !== undefined && ans !== -1 && ans === q.a ? 1 : 0); }, 0);
     const finalPct = total > 0 ? Math.round(finalScore / total * 100) : 0;
     const timedOutCount = QUESTIONS.filter((_, i) => answers[i] === -1).length;
-    const grade = finalPct >= 90 ? { l: 'Excellent', c: '#34d399', e: '🌟' } : finalPct >= 70 ? { l: 'Bien', c: '#22d3ee', e: '✅' } : finalPct >= 50 ? { l: 'Passable', c: '#fbbf24', e: '📘' } : { l: 'À retravailler', c: '#f87171', e: '💪' };
+    const passed = finalPct >= 70;
+    const grade = finalPct >= 90 ? { l: 'Excellent', c: '#34d399', e: '🌟' } : finalPct >= 70 ? { l: 'Niveau validé !', c: '#22d3ee', e: '✅' } : finalPct >= 50 ? { l: 'Insuffisant', c: '#fbbf24', e: '📘' } : { l: 'À retravailler', c: '#f87171', e: '💪' };
     return (
       <div className="as" style={{ maxWidth: 640, margin: '0 auto' }}>
-        <div className="card" style={{ padding: '32px 28px' }}>
+        <div className="card" style={{ padding: '32px 28px', borderColor: passed ? 'rgba(52,211,153,0.25)' : 'rgba(248,113,113,0.25)' }}>
           <div style={{ textAlign: 'center', paddingBottom: 24, borderBottom: '1px solid var(--border)', marginBottom: 24 }}>
             <div style={{ fontSize: 48, marginBottom: 10 }}>{grade.e}</div>
             <div className="serif" style={{ fontSize: 26, color: grade.c, marginBottom: 6, fontStyle: 'italic' }}>{grade.l}</div>
             <div style={{ fontSize: 13, color: 'var(--text3)', marginBottom: 4 }}>Quiz Final Niveau {levelLabel}</div>
-            <div style={{ fontSize: 11, color: '#34d399' }}>✓ Résultats enregistrés en base de données</div>
+            {passed
+              ? <div style={{ fontSize: 11, color: '#34d399' }}>✓ Résultats enregistrés — Niveau suivant débloqué !</div>
+              : <div style={{ fontSize: 12, color: '#fbbf24', marginTop: 4 }}>⚠️ Score minimum requis : 70% — Vous pouvez réessayer</div>
+            }
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, marginBottom: 22 }}>
-            {[{ l: 'Score', v: `${finalScore}/${total}`, c: grade.c }, { l: 'Réussite', v: `${finalPct}%`, c: grade.c }, { l: 'Questions', v: total, c: 'var(--text3)' }, { l: 'Timeouts', v: timedOutCount, c: timedOutCount > 0 ? '#f87171' : 'var(--text3)' }].map(({ l, v, c }) => (
+            {[{ l: 'Score', v: `${finalScore}/${total}`, c: grade.c }, { l: 'Réussite', v: `${finalPct}%`, c: grade.c }, { l: 'Seuil', v: '70%', c: passed ? '#34d399' : '#f87171' }, { l: 'Timeouts', v: timedOutCount, c: timedOutCount > 0 ? '#f87171' : 'var(--text3)' }].map(({ l, v, c }) => (
               <div key={l} style={{ padding: '14px 10px', borderRadius: 8, background: 'rgba(255,255,255,.025)', border: '1px solid var(--border)', textAlign: 'center' }}>
                 <div className="mono" style={{ fontSize: 20, color: c, marginBottom: 5, fontWeight: 500 }}>{v}</div>
                 <div style={{ fontSize: 10, color: 'var(--text3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em' }}>{l}</div>
@@ -305,11 +312,26 @@ function FinalLevelQuizView({ parcours: allParcours, userId, niveau, levelLabel,
             ))}
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete(finalScore, finalPct, answers)}>
-              {Ic.trophy()} Terminer le niveau
-            </button>
-            <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
+            {passed ? (
+              <button className="btn btn-primary btn-lg" style={{ flex: 1, background: '#34d399', borderColor: '#34d399', color: '#060810' }} onClick={() => onComplete(finalScore, finalPct, answers)}>
+                {Ic.trophy('#060810')} Valider les résultats
+              </button>
+            ) : (
+              <>
+                <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => {
+                  setPhase('quiz'); setQi(0); setAnswers({}); setTimeLeft(TIMER_SECONDS);
+                }}>
+                  🔄 Réessayer le quiz
+                </button>
+                <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
+              </>
+            )}
           </div>
+          {passed && (
+            <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 8, background: 'rgba(52,211,153,0.07)', border: '1px solid rgba(52,211,153,0.2)', fontSize: 12, color: '#34d399', textAlign: 'center' }}>
+              🎉 Niveau {levelLabel} validé ! Score : {finalPct}% — Niveau suivant débloqué
+            </div>
+          )}
         </div>
       </div>
     );
@@ -833,7 +855,10 @@ export default function ProDashboardCore({ config }) {
   const TOTAL_SESSIONS = useMemo(() => parcours.reduce((s, p) => s + p.sessions.length, 0), [parcours]);
   const TOTAL_COURS = useMemo(() => parcours.reduce((s, p) => p.sessions.reduce((ss, sess) => ss + sess.cours.length, 0) + s, 0), [parcours]);
   const xp = completedSessions.size * 30 + [...coursQuizDone].length * 5 + sessionQuizDone.size * 20 + (finalQuizDone ? 150 : 0);
-  const pct = TOTAL_SESSIONS > 0 ? Math.round(completedSessions.size / TOTAL_SESSIONS * 100) : 0;
+  // Utiliser le % backend (sessions 90% + quiz final 10%) si disponible, sinon calcul local
+  const backendPct = proProgression?.[niveau]?.percentage;
+  const localPct = TOTAL_SESSIONS > 0 ? Math.round(completedSessions.size / TOTAL_SESSIONS * 100) : 0;
+  const pct = backendPct !== undefined ? backendPct : localPct;
   const allSessionsDone = TOTAL_SESSIONS > 0 && completedSessions.size >= TOTAL_SESSIONS;
 
   const isSessionUnlocked = useCallback((pIdx, sIdx) => {
@@ -863,13 +888,34 @@ export default function ProDashboardCore({ config }) {
   const handleSessionQuizComplete = useCallback((payload) => {
     const sessId = payload?.session?.id || view.sessionId;
     setSessionQuizDone(p => { const n = new Set(p); n.add(sessId); return n; });
-    setCompletedSessions(p => { const n = new Set(p); n.add(sessId); return n; });
+    setCompletedSessions(p => {
+      const n = new Set(p);
+      n.add(sessId);
+      // Émettre l'événement de mise à jour en temps réel
+      const newCount = n.size;
+      ProgressionEventService.sessionCompleted({
+        niveau,
+        sessionId: sessId,
+        completedCount: newCount,
+        totalSessions: TOTAL_SESSIONS,
+        xp: newCount * 30,
+      });
+      return n;
+    });
     setTimeout(() => go('session', view.pIdx, view.sessionId), 0);
-  }, [view, go]);
+  }, [view, go, niveau, TOTAL_SESSIONS]);
 
   const handleFinalQuizComplete = useCallback(async (score, finalPct) => {
-    setFinalQuizDone(true);
+    const passed = finalPct >= 70;
+
+    setFinalQuizDone(passed);   // marquer comme validé seulement si ≥70%
     setFinalQuizScore({ score, pct: finalPct });
+
+    if (!passed) {
+      // Score insuffisant → retour au dashboard, le quiz reste accessible
+      setTimeout(() => go('dash'), 0);
+      return;
+    }
 
     // Appeler le service pour marquer le niveau comme terminé et passer au suivant
     try {
@@ -880,6 +926,9 @@ export default function ProDashboardCore({ config }) {
       if (result.success) {
         // Recharger la progression PRO après complétion du quiz
         await fetchProProgression();
+
+        // Émettre l'événement quiz final via ProgressionEventService
+        ProgressionEventService.quizFinalDone({ niveau, score, pct: finalPct });
 
         // Émettre un event custom pour synchroniser ProAccessNiveaux et DashboardAccessPage
         window.dispatchEvent(new CustomEvent('cyberpro:level-completed', {
@@ -902,7 +951,10 @@ export default function ProDashboardCore({ config }) {
     setTimeout(() => go('dash'), 0);
   }, [go, niveau, fetchProProgression]);
 
-  const markCours = useCallback(id => setCompletedCours(p => { const n = new Set(p); n.add(id); return n; }), []);
+  const markCours = useCallback(id => {
+    setCompletedCours(p => { const n = new Set(p); n.add(id); return n; });
+    ProgressionEventService.coursCompleted({ niveau, coursId: id });
+  }, [niveau]);
   const markCoursQuiz = useCallback(id => setCoursQuizDone(p => { const n = new Set(p); n.add(id); return n; }), []);
   const toggleExpand = id => setExpandedParcours(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
 

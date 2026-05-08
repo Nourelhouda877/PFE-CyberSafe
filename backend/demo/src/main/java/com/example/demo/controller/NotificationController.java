@@ -1,16 +1,24 @@
 package com.example.demo.controller;
 
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
 import com.example.demo.dto.NotificationDTO;
 import com.example.demo.entity.User;
 import com.example.demo.repository.UserRepository;
 import com.example.demo.service.NotificationService;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
-import java.util.Map;
 
 @RestController
 @CrossOrigin(origins = "*")
@@ -53,6 +61,11 @@ public class NotificationController {
         String message = body.getOrDefault("message", "");
         String type    = body.getOrDefault("type", "INFO");
 
+        // Reject empty message — column is NOT NULL
+        if (message == null || message.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "message is required"));
+        }
+
         NotificationDTO dto = notificationService.createNotification(userId, icon, message, type);
         // dto peut être null si dédupliqué → retourner 200 quand même
         if (dto == null) return ResponseEntity.ok(Map.of("deduplicated", true));
@@ -80,6 +93,14 @@ public class NotificationController {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
         notificationService.deleteNotification(id, userId);
+        return ResponseEntity.ok().build();
+    }
+
+    @DeleteMapping("/api/notifications/all")
+    public ResponseEntity<Void> deleteAllNotifications() {
+        Long userId = getCurrentUserId();
+        if (userId == null) return ResponseEntity.status(401).build();
+        notificationService.deleteAllForUser(userId);
         return ResponseEntity.ok().build();
     }
 

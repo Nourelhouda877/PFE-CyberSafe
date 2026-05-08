@@ -4,6 +4,28 @@ import api from "../api/axios";
 import useDashboardBDD from "../hooks/useDashboardBDD";
 import AuthService from "../services/AuthService";
 import { fetchUserProfile, updateUserProfile } from "../services/LevelService";
+import AIRecommendationsModal from '../components/AIRecommendationsModal';
+import RecommendationsHistoryModal from '../components/RecommendationsHistoryModal';
+import useRecommendationOnce from '../hooks/useRecommendationOnce';
+import ChatbotButton from '../components/CyberBot/chatbotButton';
+
+// Convertit les réponses du format Pro (index d'option) en QuestionResult pour l'IA
+function buildProQuestionResults(answersObj, questions) {
+  if (!answersObj || !questions || questions.length === 0) return [];
+  return questions.map((q, i) => {
+    const selectedIdx = answersObj[i];
+    const isTimeout = selectedIdx === -1 || selectedIdx === undefined;
+    const isCorrect = !isTimeout && selectedIdx === q.a;
+    return {
+      questionText:  q.q || '',
+      userAnswer:    (!isTimeout && selectedIdx >= 0) ? (q.opts[selectedIdx] || '') : '(pas de réponse - timeout)',
+      correctAnswer: q.opts[q.a] || '',
+      isCorrect,
+      competenceTag: q.competenceTag || null,
+    };
+  }).filter(q => q.questionText);
+}
+
 
 // src/pages/DashboardProIntermediare.jsx
 // Dashboard Professionnel — Niveau Intermédiaire
@@ -12,6 +34,8 @@ import { fetchUserProfile, updateUserProfile } from "../services/LevelService";
 // Dashboard Professionnel — Niveau Intermédiaire
 
 import ProDashboardCore from '../components/ProDashboard/ProDashboardCore';
+import { SessionsView, ModulesView, AnalyticsView, AchievementsView, AchievementToast } from '../components/ProDashboard/DashboardSections';
+import { useAchievements } from '../hooks/useAchievements';
 
 const CONFIG = {
   niveau: 'INTERMEDIAIRE',
@@ -142,6 +166,7 @@ const MODULE_STYLES = [
    CONSTANTE QUIZ FINAL
 ══════════════════════════════════════════════════════════════════════════════ */
 const FINAL_QUIZ_LABEL = "Quiz Final — Niveau Intermédiaire";
+const TIMER_SECONDS = 30;
 
 /* ══════════════════════════════════════════════════════════════════════════════
    DATA TRANSFORMERS
@@ -580,226 +605,30 @@ function MiniQuiz({ quiz, accent, onComplete }) {
 /* ══════════════════════════════════════════════════════════════════════════════
    QUIZ DE SESSION
 ══════════════════════════════════════════════════════════════════════════════ */
+
 function SessionGeneralQuiz({ session, parcours, userId, onComplete, onBack, alreadyDone }) {
   const questions = session.sessionQuizQuestions || [];
   const [qi, setQi] = useState(0);
   const [answers, setAnswers] = useState({});
-  const [phase, setPhase] = useState(questions.length===0?"empty":"quiz");
+  const [phase, setPhase] = useState(questions.length === 0 ? "empty" : "quiz");
   const [saving, setSaving] = useState(false);
-
-  if (alreadyDone) return (
-    <div className="as" style={{ maxWidth:540, margin:"0 auto" }}>
-      <div className="card" style={{ padding:"36px 32px", textAlign:"center", borderColor:"rgba(52,211,153,0.22)", background:"rgba(52,211,153,0.03)" }}>
-        <div style={{ width:64, height:64, borderRadius:"50%", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.25)", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 16px", fontSize:28 }}>🔒</div>
-        <div style={{ fontSize:16, fontWeight:700, color:"#34d399", marginBottom:8 }}>Quiz de session déjà complété</div>
-        <div style={{ fontSize:13, color:"var(--text3)", lineHeight:1.7, marginBottom:20 }}>
-          Vos réponses ont été enregistrées.<br/>
-          <span style={{ color:"var(--text2)", fontWeight:500 }}>Ce quiz ne peut pas être repassé avec ce compte.</span>
-        </div>
-        <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour à la session</button>
-      </div>
-    </div>
-  );
-
-  const total = questions.length;
-  const score = useMemo(()=>questions.reduce((acc,q,i)=>acc+(answers[i]===q.a?1:0),0),[answers,questions]);
-  const pct = total>0?Math.round(score/total*100):0;
-
-  const saveAnswersToBDD = useCallback(async (answersObj)=>{
-    if(!userId) return;
-    try {
-      for(let i=0;i<questions.length;i++){
-        const q=questions[i];
-        const selectedIdx=answersObj[i]??0;
-        const isCorrect=selectedIdx===q.a;
-        const selectedOptionId=q.optionIds?.[selectedIdx];
-        if(q.id&&selectedOptionId){
-          await api.post("/api/user-answers",{
-            user:{id:userId},question:{id:q.id},
-            selectedOption:String(selectedOptionId),isCorrect,
-            competenceType:null,dateAnswered:new Date().toISOString(),
-          }).catch(()=>{});
-        }
-      }
-      const sc=total>0?(score/total)*100:0;
-      await api.post("/api/scores",{
-        user:{id:userId},sessionId:session.backendId,score:sc,
-        label:`Quiz session — ${session.title}`,datePassage:new Date().toISOString(),
-      }).catch(()=>{});
-    } catch {}
-  },[userId,questions,score,total,session]);
-
-  const handlePick=(optIdx)=>{
-    if(answers[qi]!==undefined)return;
-    const newAnswers={...answers,[qi]:optIdx};
-    setAnswers(newAnswers);
-    setTimeout(()=>{
-      if(qi<total-1)setQi(q=>q+1);
-      else{ setSaving(true); saveAnswersToBDD(newAnswers).finally(()=>{ setSaving(false); setPhase("result"); }); }
-    },800);
-  };
-
-  if(phase==="empty") return (
-    <div className="as" style={{ maxWidth:540, margin:"0 auto" }}>
-      <div className="card" style={{ padding:"32px 28px", textAlign:"center" }}>
-        <div style={{ fontSize:40, marginBottom:12 }}>📋</div>
-        <div style={{ fontSize:15, fontWeight:600, color:"var(--text)", marginBottom:8 }}>Aucun quiz disponible</div>
-        <div style={{ fontSize:13, color:"var(--text3)", marginBottom:20 }}>Cette session n'a pas encore de quiz configuré.</div>
-        <div style={{ display:"flex", gap:10, justifyContent:"center" }}>
-          <button className="btn btn-primary btn-lg" onClick={()=>onComplete({score:0,total:0,answers:{},session})}>
-            {Ic.arrow()} Valider la session
-          </button>
-          <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
-        </div>
-      </div>
-    </div>
-  );
-
-  if(phase==="result"){
-    const grade=pct>=80?{l:"Excellent",c:"#34d399",e:"🌟"}:pct>=60?{l:"Bien",c:"#22d3ee",e:"✅"}:pct>=40?{l:"Passable",c:"#fbbf24",e:"📘"}:{l:"À retravailler",c:"#f87171",e:"💪"};
-    return (
-      <div className="as" style={{ maxWidth:600, margin:"0 auto" }}>
-        <div className="card" style={{ padding:"32px 28px" }}>
-          <div style={{ textAlign:"center", paddingBottom:22, borderBottom:"1px solid var(--border)", marginBottom:22 }}>
-            <div style={{ fontSize:44, marginBottom:10 }}>{grade.e}</div>
-            <div className="serif" style={{ fontSize:24, color:grade.c, marginBottom:5, fontStyle:"italic" }}>{grade.l}</div>
-            <div style={{ fontSize:13, color:"var(--text3)", marginBottom:6 }}>Quiz de session — {session.title}</div>
-            <div style={{ fontSize:11, color:"#34d399" }}>✓ Résultats enregistrés</div>
-          </div>
-          <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:10, marginBottom:20 }}>
-            {[{l:"Score",v:`${score}/${total}`,c:grade.c},{l:"Réussite",v:`${pct}%`,c:grade.c},{l:"Questions",v:total,c:"var(--text3)"}].map(({l,v,c})=>(
-              <div key={l} style={{ padding:"14px 10px", borderRadius:8, background:"rgba(255,255,255,.025)", border:"1px solid var(--border)", textAlign:"center" }}>
-                <div className="mono" style={{ fontSize:20, color:c, marginBottom:5, fontWeight:500 }}>{v}</div>
-                <div style={{ fontSize:10, color:"var(--text3)", fontWeight:600, textTransform:"uppercase", letterSpacing:".06em" }}>{l}</div>
-              </div>
-            ))}
-          </div>
-          <div style={{ display:"flex", flexDirection:"column", gap:6, marginBottom:20, maxHeight:280, overflowY:"auto" }}>
-            {questions.map((q,i)=>{
-              const userIdx=answers[i]??0;
-              const ok=userIdx===q.a;
-              return (
-                <div key={i} style={{ display:"flex", alignItems:"flex-start", gap:10, padding:"9px 12px", borderRadius:8, background:"rgba(255,255,255,.02)", border:`1px solid ${ok?"rgba(52,211,153,.15)":"rgba(248,113,113,.12)"}` }}>
-                  <div style={{ width:20, height:20, borderRadius:"50%", background:ok?"rgba(52,211,153,.12)":"rgba(248,113,113,.1)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, marginTop:1 }}>
-                    {ok?Ic.check("#34d399",9):<span style={{ color:"#f87171", fontSize:9, fontWeight:700 }}>✕</span>}
-                  </div>
-                  <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ fontSize:11.5, color:"var(--text2)", lineHeight:1.4, marginBottom:2 }}>{i+1}. {q.q}</div>
-                    <div style={{ fontSize:11, color:ok?"#34d399":"#f87171" }}>{ok?"✓ ":"✗ Votre réponse : "}{q.opts[userIdx]}</div>
-                    {!ok&&<div style={{ fontSize:11, color:"#34d399" }}>✓ Bonne réponse : {q.opts[q.a]}</div>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div style={{ display:"flex", gap:10 }}>
-            <button className="btn btn-primary btn-lg" style={{ flex:1 }} onClick={()=>onComplete({score,total,pct,answers,session})}>
-              {Ic.arrow()} Continuer
-            </button>
-            <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if(saving) return (
-    <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:60, gap:14 }}>
-      <div className="loading-spin" />
-      <div style={{ fontSize:13, color:"var(--text3)" }}>Enregistrement des résultats...</div>
-    </div>
-  );
-
-  const q=questions[qi];
-  const answered=answers[qi]!==undefined;
-  return (
-    <div className="au" style={{ maxWidth:580, margin:"0 auto" }}>
-      <div className="card" style={{ padding:"24px", borderColor:parcours.accentBorder }}>
-        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:16 }}>
-          <div style={{ flex:1 }}>
-            <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:8 }}>
-              <span style={{ fontSize:14 }}>{parcours.emoji}</span>
-              <span className="badge badge-outline" style={{ color:parcours.accent, borderColor:parcours.accentBorder, fontSize:9 }}>Quiz de session</span>
-              <span style={{ fontSize:10, color:"var(--text3)" }}>{session.title}</span>
-            </div>
-            <div style={{ display:"flex", gap:3, flexWrap:"wrap" }}>
-              {questions.map((_,i)=>(
-                <div key={i} style={{ height:3, width:20, borderRadius:99, background:answers[i]!==undefined?(answers[i]===questions[i].a?"#34d399":"#f87171"):i===qi?"rgba(255,255,255,.5)":"rgba(255,255,255,.07)", transition:"all .3s" }} />
-              ))}
-            </div>
-          </div>
-          <div className="mono" style={{ fontSize:20, fontWeight:300, color:parcours.accent, marginLeft:16, flexShrink:0 }}>
-            {qi+1}<span style={{ fontSize:13, color:"var(--text3)" }}>/{total}</span>
-          </div>
-        </div>
-        <div className="sep" style={{ marginBottom:18 }} />
-        <h3 style={{ fontSize:15, fontWeight:500, color:"var(--text)", lineHeight:1.6, marginBottom:18 }}>{q.q}</h3>
-        <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
-          {q.opts.map((opt,i)=>{
-            let cls="qopt";
-            if(answered){if(i===q.a)cls+=" q-correct";else if(i===answers[qi]&&i!==q.a)cls+=" q-wrong";}
-            return (
-              <button key={i} className={cls} onClick={()=>!answered&&handlePick(i)} disabled={answered} style={{ borderRadius:8, fontSize:13 }}>
-                <span className="mono" style={{ width:24, height:24, borderRadius:5, flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10, fontWeight:500, background:"rgba(255,255,255,.06)", border:"1px solid var(--border2)", color:"var(--text3)" }}>{["A","B","C","D"][i]}</span>
-                {opt}
-              </button>
-            );
-          })}
-        </div>
-        <div style={{ marginTop:16, paddingTop:14, borderTop:"1px solid var(--border)", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
-          <div style={{ fontSize:11, color:"var(--text3)" }}>Toutes les réponses sont enregistrées</div>
-          {answered&&qi<total-1&&(
-            <button className="btn btn-subtle btn-xs" onClick={()=>setQi(q=>q+1)}>Question suivante {Ic.arrow()}</button>
-          )}
-        </div>
-      </div>
-      <div style={{ marginTop:10, textAlign:"center" }}>
-        <button className="btn btn-subtle btn-xs" onClick={onBack}>Abandonner</button>
-      </div>
-    </div>
-  );
-}
-
-/* ══════════════════════════════════════════════════════════════════════════════
-   QUIZ FINAL DE NIVEAU
-══════════════════════════════════════════════════════════════════════════════ */
-function FinalLevelQuiz({ userId, parcours, onComplete, onBack, alreadyDone }) {
-  const questions = useMemo(() => buildLevelQuizQuestions(parcours || []), [parcours]);
-  const [qi, setQi] = useState(0);
-  const [answers, setAnswers] = useState({});
-  const [phase, setPhase] = useState(
-    alreadyDone ? "locked" : "intro"
-  );
-  const [saving, setSaving] = useState(false);
-
-  // Re-evaluate phase when questions load
-  useEffect(() => {
-    if (alreadyDone) return;
-    if (phase === "intro" && questions.length === 0) setPhase("empty");
-    if (phase === "empty" && questions.length > 0) setPhase("intro");
-  }, [questions.length, alreadyDone, phase]);
 
   const total = questions.length;
 
-  // Score = nb de questions répondues (toutes les réponses sont acceptées)
-  const score = useMemo(
-    () => Object.keys(answers).length,
-    [answers]
-  );
-  const correctCount = useMemo(
-    () => questions.reduce((acc, q, i) => acc + (answers[i] === q.a ? 1 : 0), 0),
+  const score = useMemo(() =>
+    questions.reduce((acc, q, i) => acc + (answers[i] === q.a ? 1 : 0), 0),
     [answers, questions]
   );
-  const pct = total > 0 ? Math.round((score / total) * 100) : 0;
+  const pct = total > 0 ? Math.round(score / total * 100) : 0;
 
-  const saveResults = useCallback(async (answersObj) => {
+  const saveAnswersToBDD = useCallback(async (answersObj) => {
     if (!userId) return;
     try {
       for (let i = 0; i < questions.length; i++) {
         const q = questions[i];
         const selectedIdx = answersObj[i] ?? 0;
-        const selectedOptionId = q.optionIds?.[selectedIdx];
         const isCorrect = selectedIdx === q.a;
+        const selectedOptionId = q.optionIds?.[selectedIdx];
         if (q.id && selectedOptionId) {
           await api.post("/api/user-answers", {
             user: { id: userId },
@@ -811,199 +640,116 @@ function FinalLevelQuiz({ userId, parcours, onComplete, onBack, alreadyDone }) {
           }).catch(() => {});
         }
       }
-      // ✅ Anti-doublon : enregistrer seulement si pas déjà fait
-      const chk = await api.get("/api/scores/final-quiz-done", {
-        params: { userId, label: FINAL_QUIZ_LABEL }
-      }).catch(() => ({ data: { done: false } }));
-      if (!chk.data?.done) {
-        await api.post("/api/scores", {
-          user: { id: userId },
-          sessionId: null,
-          score: pct,
-          label: FINAL_QUIZ_LABEL,
-          datePassage: new Date().toISOString(),
-        }).catch(() => {});
-      }
+      const sc = total > 0 ? (score / total) * 100 : 0;
+      await api.post("/api/scores", {
+        user: { id: userId },
+        sessionId: session.backendId,
+        score: sc,
+        label: `Quiz session — ${session.title}`,
+        datePassage: new Date().toISOString(),
+      }).catch(() => {});
     } catch {}
-  }, [userId, questions, pct]);
+  }, [userId, questions, score, total, session]);
 
   const handlePick = (optIdx) => {
     if (answers[qi] !== undefined) return;
-    if (timerRef.current) clearInterval(timerRef.current);
-    setTimeLeft(0);
     const newAnswers = { ...answers, [qi]: optIdx };
     setAnswers(newAnswers);
     setTimeout(() => {
-      if (qi < total - 1) {
-        setQi(q => q + 1);
-      } else {
+      if (qi < total - 1) setQi(q => q + 1);
+      else {
         setSaving(true);
-        saveResults(newAnswers).finally(() => { setSaving(false); setPhase("result"); });
+        saveAnswersToBDD(newAnswers).finally(() => {
+          setSaving(false);
+          setPhase("result");
+        });
       }
-    }, 700);
+    }, 800);
   };
 
-  const [timeLeft, setTimeLeft] = useState(30);
-  const timerRef = useRef(null);
-
-  useEffect(() => {
-    if (phase !== "quiz") return;
-    setTimeLeft(30);
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) {
-          clearInterval(timerRef.current);
-          setAnswers(prev => {
-            if (prev[qi] !== undefined) return prev;
-            const newAnswers = { ...prev, [qi]: -1 };
-            setTimeout(() => {
-              if (qi < total - 1) setQi(q => q + 1);
-              else {
-                setSaving(true);
-                saveResults(newAnswers).finally(() => { setSaving(false); setPhase("result"); });
-              }
-            }, 800);
-            return newAnswers;
-          });
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, [qi, phase]);
-
-  // ── LOCKED ──
-  if (phase === "locked") return (
+  if (alreadyDone) return (
     <div className="as" style={{ maxWidth: 540, margin: "0 auto" }}>
-      <div className="card" style={{ padding: "40px 32px", textAlign: "center", borderColor: "rgba(167,139,250,0.28)", background: "rgba(167,139,250,0.03)" }}>
-        <div style={{ width: 72, height: 72, borderRadius: "50%", background: "rgba(167,139,250,0.1)", border: "1px solid rgba(167,139,250,0.3)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 18px", fontSize: 32 }}>🏆</div>
-        <div style={{ fontSize: 17, fontWeight: 700, color: "var(--accent2)", marginBottom: 10 }}>Quiz Final déjà complété</div>
-        <div style={{ fontSize: 13, color: "var(--text3)", lineHeight: 1.75, marginBottom: 24 }}>
-          Vos résultats ont été définitivement enregistrés.<br />
+      <div className="card" style={{ padding: "36px 32px", textAlign: "center", borderColor: "rgba(52,211,153,0.22)", background: "rgba(52,211,153,0.03)" }}>
+        <div style={{ width: 64, height: 64, borderRadius: "50%", background: "rgba(52,211,153,0.1)", border: "1px solid rgba(52,211,153,0.25)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px", fontSize: 28 }}>🔒</div>
+        <div style={{ fontSize: 16, fontWeight: 700, color: "#34d399", marginBottom: 8 }}>Quiz de session déjà complété</div>
+        <div style={{ fontSize: 13, color: "var(--text3)", lineHeight: 1.7, marginBottom: 20 }}>
+          Vos réponses ont été enregistrées et sont utilisées pour<br />
+          personnaliser vos recommandations de formation.<br />
           <span style={{ color: "var(--text2)", fontWeight: 500 }}>Ce quiz ne peut pas être repassé avec ce compte.</span>
         </div>
-        <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour au dashboard</button>
+        <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour à la session</button>
       </div>
     </div>
   );
 
-  // ── INTRO ──
-  if (phase === "intro") return (
-    <div className="as" style={{ maxWidth: 600, margin: "0 auto" }}>
-      <div className="card" style={{ padding: "36px 32px", borderColor: "rgba(167,139,250,0.25)", background: "linear-gradient(135deg,rgba(167,139,250,0.04),transparent)", textAlign: "center" }}>
-        <div style={{ fontSize: 56, marginBottom: 16 }}>⚡</div>
-        <div className="serif" style={{ fontSize: 28, color: "var(--text)", marginBottom: 8, fontStyle: "italic" }}>Quiz Final — Niveau Intermédiaire</div>
-        <p style={{ fontSize: 14, color: "var(--text3)", marginBottom: 10, lineHeight: 1.65 }}>
-          Ce quiz couvre l'ensemble des modules et sessions du niveau Intermédiaire.<br/>
-          <strong style={{ color: "var(--text2)" }}>{total} questions</strong> · <strong style={{ color: "#f87171" }}>30s par question</strong>
-        </p>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px", borderRadius: 8, background: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", marginBottom: 12 }}>
-          {Ic.clock("#f87171", 13)}<span style={{ fontSize: 12, color: "#f87171", fontWeight: 600 }}>30s par question — le temps écoulé compte comme une mauvaise réponse</span>
-        </div>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px", borderRadius: 8, background: "rgba(167,139,250,0.07)", border: "1px solid rgba(167,139,250,0.22)", marginBottom: 20 }}>
-          <span style={{ fontSize: 13 }}>⚠️</span><span style={{ fontSize: 12, color: "var(--accent2)", fontWeight: 600 }}>Une seule tentative autorisée par compte</span>
-        </div>
+  if (phase === "empty") return (
+    <div className="as" style={{ maxWidth: 540, margin: "0 auto" }}>
+      <div className="card" style={{ padding: "32px 28px", textAlign: "center" }}>
+        <div style={{ fontSize: 40, marginBottom: 12 }}>📋</div>
+        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>Aucun quiz disponible</div>
+        <div style={{ fontSize: 13, color: "var(--text3)", marginBottom: 20 }}>Cette session n\'a pas encore de quiz configuré.</div>
         <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-          <button className="btn btn-lg" style={{ background: "var(--accent2)", color: "#060810", fontWeight: 700, minWidth: 200 }} onClick={() => setPhase("quiz")}>{Ic.zap("var(--bg)",15)} Commencer le quiz final</button>
+          <button className="btn btn-primary btn-lg" onClick={() => onComplete({ score: 0, total: 0, answers: {}, session })}>
+            {Ic.arrow()} Valider la session
+          </button>
           <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
         </div>
       </div>
     </div>
   );
 
-  // ── EMPTY ──
-  if (phase === "empty") return (
-    <div className="as" style={{ maxWidth: 540, margin: "0 auto" }}>
-      <div className="card" style={{ padding: "36px 32px", textAlign: "center" }}>
-        <div style={{ fontSize: 40, marginBottom: 14 }}>📋</div>
-        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>Quiz Final non configuré</div>
-        <div style={{ fontSize: 13, color: "var(--text3)", marginBottom: 20 }}>Les questions du quiz final n'ont pas encore été ajoutées.</div>
-        <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
-      </div>
-    </div>
-  );
-
-  // ── SAVING ──
-  if (saving) return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 80, gap: 16 }}>
-      <div className="loading-spin" style={{ width: 36, height: 36, borderWidth: 3 }} />
-      <div style={{ fontSize: 13, color: "var(--text3)", fontWeight: 500 }}>Enregistrement définitif des résultats...</div>
-      <div style={{ fontSize: 11, color: "var(--text3)" }}>Ce quiz ne peut être passé qu'une seule fois</div>
-    </div>
-  );
-
-  // ── RESULT ──
   if (phase === "result") {
-    const grade = correctCount / total >= 0.8
-      ? { l: "Excellent", c: "#34d399", e: "🌟", sub: "Maîtrise exceptionnelle du niveau" }
-      : correctCount / total >= 0.6
-      ? { l: "Très bien", c: "#22d3ee", e: "✅", sub: "Bonne maîtrise de l'ensemble" }
-      : correctCount / total >= 0.4
-      ? { l: "Bien", c: "#fbbf24", e: "📘", sub: "Des bases solides établies" }
-      : { l: "Complété", c: "#a78bfa", e: "⚡", sub: "Niveau Intermédiaire parcouru" };
-
+    const grade = pct >= 80 ? { l: "Excellent", c: "#34d399", e: "🌟" }
+                : pct >= 60 ? { l: "Bien", c: "#22d3ee", e: "✅" }
+                : pct >= 40 ? { l: "Passable", c: "#fbbf24", e: "📘" }
+                : { l: "À retravailler", c: "#f87171", e: "💪" };
     return (
-      <div className="as" style={{ maxWidth: 640, margin: "0 auto" }}>
-        <div className="card" style={{ padding: "36px 32px", borderColor: "rgba(167,139,250,0.2)", background: "rgba(167,139,250,0.02)" }}>
-          {/* Header résultat */}
-          <div style={{ textAlign: "center", paddingBottom: 24, borderBottom: "1px solid var(--border)", marginBottom: 24 }}>
-            <div style={{ fontSize: 52, marginBottom: 12 }}>{grade.e}</div>
-            <div className="serif" style={{ fontSize: 28, color: grade.c, marginBottom: 6, fontStyle: "italic" }}>{grade.l}</div>
-            <div style={{ fontSize: 13, color: "var(--text3)", marginBottom: 4 }}>{grade.sub}</div>
-            <div style={{ fontSize: 12, color: "var(--accent2)", fontWeight: 500 }}>⚡ Quiz Final — Niveau Intermédiaire</div>
-            <div style={{ marginTop: 8, fontSize: 11, color: "#34d399" }}>✓ Résultats définitivement enregistrés — une seule tentative par compte</div>
+      <div className="as" style={{ maxWidth: 600, margin: "0 auto" }}>
+        <div className="card" style={{ padding: "32px 28px" }}>
+          <div style={{ textAlign: "center", paddingBottom: 22, borderBottom: "1px solid var(--border)", marginBottom: 22 }}>
+            <div style={{ fontSize: 44, marginBottom: 10 }}>{grade.e}</div>
+            <div className="serif" style={{ fontSize: 24, color: grade.c, marginBottom: 5, fontStyle: "italic" }}>{grade.l}</div>
+            <div style={{ fontSize: 13, color: "var(--text3)", marginBottom: 6 }}>Quiz de session — {session.title}</div>
+            <div style={{ fontSize: 11, color: "#34d399" }}>✓ Résultats enregistrés</div>
           </div>
-
-          {/* Stats */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10, marginBottom: 24 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 20 }}>
             {[
-              { l: "Répondues", v: `${score}/${total}`, c: "var(--accent2)" },
-              { l: "Correctes", v: `${correctCount}/${total}`, c: grade.c },
-              { l: "Score", v: `${Math.round(correctCount/total*100)}%`, c: grade.c },
-              { l: "Statut", v: "✓", c: "#34d399" },
+              { l: "Score", v: `${score}/${total}`, c: grade.c },
+              { l: "Réussite", v: `${pct}%`, c: grade.c },
+              { l: "Questions", v: total, c: "var(--text3)" },
             ].map(({ l, v, c }) => (
               <div key={l} style={{ padding: "14px 10px", borderRadius: 8, background: "rgba(255,255,255,.025)", border: "1px solid var(--border)", textAlign: "center" }}>
-                <div className="mono" style={{ fontSize: 18, color: c, marginBottom: 5, fontWeight: 500 }}>{v}</div>
+                <div className="mono" style={{ fontSize: 20, color: c, marginBottom: 5, fontWeight: 500 }}>{v}</div>
                 <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>{l}</div>
               </div>
             ))}
           </div>
-
-          {/* Récapitulatif réponses */}
-          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: 10 }}>
-            Récapitulatif des réponses
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 24, maxHeight: 320, overflowY: "auto" }}>
-            {questions.map((q, i) => {
-              const userIdx = answers[i] ?? 0;
-              const ok = userIdx === q.a;
-              return (
-                <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "10px 13px", borderRadius: 8, background: "rgba(255,255,255,.02)", border: `1px solid ${ok ? "rgba(52,211,153,.15)" : "rgba(248,113,113,.12)"}` }}>
-                  <div style={{ width: 22, height: 22, borderRadius: "50%", background: ok ? "rgba(52,211,153,.12)" : "rgba(248,113,113,.1)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
-                    {ok ? Ic.check("#34d399", 9) : <span style={{ color: "#f87171", fontSize: 9, fontWeight: 700 }}>✕</span>}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 11.5, color: "var(--text2)", lineHeight: 1.4, marginBottom: 3 }}>{i + 1}. {q.q}</div>
-                    <div style={{ fontSize: 11, color: ok ? "#34d399" : "#f87171" }}>
-                      {ok ? "✓ " : "✗ Votre réponse : "}{q.opts[userIdx]}
+          <div style={{ marginBottom: 20 }}>
+            <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: 10 }}>Détail des réponses</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 280, overflowY: "auto" }}>
+              {questions.map((q, i) => {
+                const userIdx = answers[i] ?? 0;
+                const ok = userIdx === q.a;
+                return (
+                  <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 12px", borderRadius: 8, background: "rgba(255,255,255,.02)", border: `1px solid ${ok ? "rgba(52,211,153,.15)" : "rgba(248,113,113,.12)"}` }}>
+                    <div style={{ width: 20, height: 20, borderRadius: "50%", background: ok ? "rgba(52,211,153,.12)" : "rgba(248,113,113,.1)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
+                      {ok ? Ic.check("#34d399", 9) : <span style={{ color: "#f87171", fontSize: 9, fontWeight: 700 }}>✕</span>}
                     </div>
-                    {!ok && <div style={{ fontSize: 11, color: "#34d399" }}>✓ Bonne réponse : {q.opts[q.a]}</div>}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 11.5, color: "var(--text2)", lineHeight: 1.4, marginBottom: 2 }}>{i + 1}. {q.q}</div>
+                      <div style={{ fontSize: 11, color: ok ? "#34d399" : "#f87171" }}>
+                        {ok ? "✓ " : "✗ Votre réponse : "}{q.opts[userIdx]}
+                      </div>
+                      {!ok && <div style={{ fontSize: 11, color: "#34d399" }}>✓ Bonne réponse : {q.opts[q.a]}</div>}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-
-          {/* Actions */}
           <div style={{ display: "flex", gap: 10 }}>
-            <button
-              className="btn btn-lg"
-              style={{ flex: 1, justifyContent: "center", background: "var(--accent2)", color: "#060810", fontWeight: 700 }}
-              onClick={() => onComplete({ score, correctCount, total, pct: Math.round(correctCount/total*100), answers })}
-            >
-              {Ic.trophy("#060810")} Terminer le niveau
+            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={() => onComplete({ score, total, pct, answers, session, questions })}>
+              {Ic.arrow()} Continuer
             </button>
             <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
           </div>
@@ -1012,68 +758,39 @@ function FinalLevelQuiz({ userId, parcours, onComplete, onBack, alreadyDone }) {
     );
   }
 
-  // ── QUIZ ──
+  if (saving) return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 60, gap: 14 }}>
+      <div className="loading-spin" />
+      <div style={{ fontSize: 13, color: "var(--text3)" }}>Enregistrement des résultats...</div>
+    </div>
+  );
+
   const q = questions[qi];
   const answered = answers[qi] !== undefined;
-  const moduleLabels = ["🌐 Network","🔑 IAM","📧 Email","🕸️ AppSec","🗄️ Data","🚨 IR"];
-  const moduleIndex = Math.floor(qi / Math.ceil(total / 6));
 
   return (
-    <div className="au" style={{ maxWidth: 620, margin: "0 auto" }}>
-      {/* Header navigation */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
-        <button className="btn btn-subtle btn-xs" onClick={onBack}>{Ic.back()} Retour</button>
-        <span style={{ fontSize: 12, color: "var(--text3)" }}>
-          ⚡ Quiz Final · Niveau Intermédiaire · {total} questions · Toutes les réponses sont acceptées
-        </span>
-      </div>
-
-      <div className="card" style={{ padding: "26px", borderColor: "rgba(167,139,250,0.22)", background: "rgba(167,139,250,0.02)" }}>
-        {/* Progress header */}
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 18 }}>
+    <div className="au" style={{ maxWidth: 580, margin: "0 auto" }}>
+      <div className="card" style={{ padding: "24px", borderColor: parcours?.accentBorder || "var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <div style={{ flex: 1 }}>
-            {/* Barre de progression globale */}
-            <div style={{ display: "flex", gap: 2, flexWrap: "wrap", marginBottom: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 14 }}>{parcours?.emoji}</span>
+              <span className="badge badge-outline" style={{ color: parcours?.accent || "var(--accent)", borderColor: parcours?.accentBorder || "var(--border2)", fontSize: 9 }}>Quiz de session</span>
+              <span style={{ fontSize: 10, color: "var(--text3)" }}>{session.title}</span>
+            </div>
+            <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
               {questions.map((_, i) => (
-                <div key={i} style={{
-                  height: 4,
-                  width: 20,
-                  borderRadius: 99,
-                  background: answers[i] !== undefined
-                    ? (answers[i] === questions[i].a ? "#34d399" : "#a78bfa")
-                    : i === qi ? "rgba(167,139,250,.6)" : "rgba(255,255,255,.07)",
-                  transition: "all .3s"
-                }} />
+                <div key={i} style={{ height: 3, width: 20, borderRadius: 99, background: answers[i] !== undefined ? (answers[i] === questions[i].a ? "#34d399" : "#f87171") : i === qi ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.07)", transition: "all .3s" }} />
               ))}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className="badge badge-outline" style={{ color: "var(--accent2)", borderColor: "rgba(167,139,250,.3)", fontSize: 9 }}>
-                ⚡ Quiz Final
-              </span>
-              <span style={{ fontSize: 10, color: "var(--text3)" }}>
-                {moduleLabels[moduleIndex] || "Général"}
-              </span>
-              <span style={{ fontSize: 10, color: "var(--text3)", marginLeft: "auto" }}>
-                Toutes les réponses sont acceptées
-              </span>
-            </div>
           </div>
-          <div className="mono" style={{ fontSize: 24, fontWeight: 300, color: timeLeft <= 10 ? "#f87171" : "var(--accent2)", marginLeft: 20, flexShrink: 0, lineHeight: 1, transition: "color .3s" }}>
-            {qi + 1}
-            <span style={{ fontSize: 13, color: "var(--text3)" }}>/{total}</span>
-            <div style={{ fontSize: 11, color: timeLeft <= 10 ? "#f87171" : "var(--text3)", marginTop: 4, fontWeight: 600 }}>{timeLeft}s</div>
+          <div className="mono" style={{ fontSize: 20, fontWeight: 300, color: parcours?.accent || "var(--accent)", marginLeft: 16, flexShrink: 0 }}>
+            {qi + 1}<span style={{ fontSize: 13, color: "var(--text3)" }}>/{total}</span>
           </div>
         </div>
-
-        <div className="sep" style={{ marginBottom: 20 }} />
-
-        {/* Question */}
-        <h3 style={{ fontSize: 15.5, fontWeight: 500, color: "var(--text)", lineHeight: 1.65, marginBottom: 20 }}>
-          {q.q}
-        </h3>
-
-        {/* Options */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+        <div className="sep" style={{ marginBottom: 18 }} />
+        <h3 style={{ fontSize: 15, fontWeight: 500, color: "var(--text)", lineHeight: 1.6, marginBottom: 18 }}>{q.q}</h3>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {q.opts.map((opt, i) => {
             let cls = "qopt";
             if (answered) {
@@ -1081,38 +798,372 @@ function FinalLevelQuiz({ userId, parcours, onComplete, onBack, alreadyDone }) {
               else if (i === answers[qi] && i !== q.a) cls += " q-wrong";
             }
             return (
-              <button
-                key={i}
-                className={cls}
-                onClick={() => !answered && handlePick(i)}
-                disabled={answered}
-                style={{ borderRadius: 9, fontSize: 13.5 }}
-              >
-                <span className="mono" style={{
-                  width: 26, height: 26, borderRadius: 6, flexShrink: 0,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 10, fontWeight: 500,
-                  background: "rgba(255,255,255,.06)", border: "1px solid var(--border2)",
-                  color: "var(--text3)"
-                }}>
-                  {["A", "B", "C", "D"][i]}
+              <button key={i} className={cls} onClick={() => !answered && handlePick(i)} disabled={answered} style={{ borderRadius: 8, fontSize: 13 }}>
+                <span className="mono" style={{ width: 24, height: 24, borderRadius: 5, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 500, background: "rgba(255,255,255,.06)", border: "1px solid var(--border2)", color: "var(--text3)" }}>
+                  {["A","B","C","D"][i]}
                 </span>
                 {opt}
               </button>
             );
           })}
         </div>
-
-        {/* Footer */}
-        <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontSize: 11, color: "var(--text3)" }}>
-            Une seule tentative par compte — vos réponses sont définitives
-          </div>
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ fontSize: 11, color: "var(--text3)" }}>Toutes les réponses sont enregistrées</div>
           {answered && qi < total - 1 && (
             <button className="btn btn-subtle btn-xs" onClick={() => setQi(q => q + 1)}>
-              Suivant {Ic.arrow()}
+              Question suivante {Ic.arrow()}
             </button>
           )}
+        </div>
+      </div>
+      <div style={{ marginTop: 10, textAlign: "center" }}>
+        <button className="btn btn-subtle btn-xs" onClick={onBack}>Abandonner</button>
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   QUIZ FINAL DE NIVEAU — INTERMÉDIAIRE
+══════════════════════════════════════════════════════════════════════════════ */
+function FinalLevelQuiz({ parcours, userId, alreadyDone, onBack, onComplete }) {
+  const QUESTIONS = useMemo(() => buildLevelQuizQuestions(parcours), [parcours]);
+  const [qi, setQi] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [phase, setPhase] = useState("intro");
+  const [saving, setSaving] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(TIMER_SECONDS);
+  const timerRef = useRef(null);
+  const savingRef = useRef(false);
+  const total = QUESTIONS.length;
+
+  const score = useMemo(() =>
+    QUESTIONS.reduce((acc, q, i) => {
+      const ans = answers[i];
+      return acc + (ans !== undefined && ans !== -1 && ans === q.a ? 1 : 0);
+    }, 0),
+    [answers, QUESTIONS]
+  );
+
+  const saveAnswersToBDD = useCallback(async (answersObj) => {
+    if (!userId) return;
+    try {
+      for (let i = 0; i < QUESTIONS.length; i++) {
+        const q = QUESTIONS[i];
+        const selectedIdx = answersObj[i];
+        const isTimeout = selectedIdx === -1 || selectedIdx === undefined;
+        const isCorrect = !isTimeout && selectedIdx === q.a;
+        const selectedOptionId = (!isTimeout && selectedIdx >= 0) ? q.optionIds?.[selectedIdx] : null;
+        if (q.id) {
+          await api.post("/api/user-answers", {
+            user: { id: userId },
+            question: { id: q.id },
+            selectedOption: selectedOptionId ? String(selectedOptionId) : null,
+            isCorrect,
+            competenceType: "NIVEAU_FINAL",
+            dateAnswered: new Date().toISOString(),
+            timedOut: isTimeout,
+          }).catch(() => {});
+        }
+      }
+      const finalPct = total > 0 ? Math.round(
+        QUESTIONS.reduce((acc, q, i) => {
+          const ans = answersObj[i];
+          return acc + (ans !== undefined && ans !== -1 && ans === q.a ? 1 : 0);
+        }, 0) / total * 100
+      ) : 0;
+      await api.post("/api/scores", {
+        user: { id: userId },
+        score: finalPct,
+        label: "Quiz Final — Pro Intermédiaire",
+        datePassage: new Date().toISOString(),
+      }).catch(() => {});
+    } catch {}
+  }, [userId, QUESTIONS, total]);
+
+  const advance = useCallback((newAnswers, currentQi) => {
+    if (currentQi < total - 1) {
+      setQi(currentQi + 1);
+    } else {
+      if (savingRef.current) return;
+      savingRef.current = true;
+      setSaving(true);
+      const clean = Object.fromEntries(
+        Object.entries(newAnswers).filter(([k]) => k !== "_save" && k !== "_final")
+      );
+      saveAnswersToBDD(clean).finally(() => {
+        savingRef.current = false;
+        setSaving(false);
+        setPhase("result");
+        setAnswers(clean);
+      });
+    }
+  }, [total, saveAnswersToBDD]);
+
+  useEffect(() => {
+    if (phase !== "quiz") return;
+    setTimeLeft(TIMER_SECONDS);
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => {
+      setTimeLeft(t => {
+        if (t <= 1) {
+          clearInterval(timerRef.current);
+          setAnswers(prev => {
+            if (prev[qi] !== undefined) return prev;
+            const newAnswers = { ...prev, [qi]: -1 };
+            setTimeout(() => advance(newAnswers, qi), 800);
+            return newAnswers;
+          });
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => { if (timerRef.current) clearInterval(timerRef.current); };
+  }, [qi, phase, advance]);
+
+  const handlePick = (optIdx) => {
+    if (answers[qi] !== undefined) return;
+    if (timerRef.current) clearInterval(timerRef.current);
+    setTimeLeft(0);
+    const newAnswers = { ...answers, [qi]: optIdx };
+    setAnswers(newAnswers);
+    setTimeout(() => advance(newAnswers, qi), 600);
+  };
+
+  if (phase === "intro") {
+    return (
+      <div className="as" style={{ maxWidth: 600, margin: "0 auto" }}>
+        <div className="card" style={{ padding: "36px 32px", borderColor: "rgba(251,191,36,0.25)", background: "linear-gradient(135deg,rgba(251,191,36,0.04),transparent)", textAlign: "center" }}>
+          <div style={{ fontSize: 56, marginBottom: 16 }}>🏆</div>
+          <div className="serif" style={{ fontSize: 28, color: "var(--text)", marginBottom: 8, fontStyle: "italic" }}>Quiz Final — Niveau Intermédiaire</div>
+          <p style={{ fontSize: 14, color: "var(--text3)", marginBottom: 10, lineHeight: 1.65 }}>
+            Ce quiz couvre l'ensemble des modules et sessions du niveau Intermédiaire.<br/>
+            <strong style={{ color: "var(--text2)" }}>{total} questions</strong> · <strong style={{ color: "#f87171" }}>{TIMER_SECONDS}s par question</strong> · Toutes les réponses sont enregistrées
+          </p>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px", borderRadius: 8, background: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", marginBottom: 12 }}>
+            {Ic.clock("#f87171", 13)}
+            <span style={{ fontSize: 12, color: "#f87171", fontWeight: 600 }}>
+              {TIMER_SECONDS} secondes par question — le temps écoulé compte comme une mauvaise réponse
+            </span>
+          </div>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 16px", borderRadius: 8, background: "rgba(52,211,153,0.06)", border: "1px solid rgba(52,211,153,0.2)", marginBottom: 20 }}>
+            <span style={{ fontSize: 13 }}>🔄</span>
+            <span style={{ fontSize: 12, color: "#34d399", fontWeight: 600 }}>
+              Tentatives illimitées — score ≥ 70% requis pour débloquer le niveau Expert
+            </span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 28, textAlign: "left" }}>
+            {parcours.map(p => (
+              <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 8, background: p.accentDim, border: `1px solid ${p.accentBorder}` }}>
+                <span style={{ fontSize: 18 }}>{p.emoji}</span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text2)" }}>{p.title}</div>
+                  <div style={{ fontSize: 11, color: "var(--text3)" }}>{p.sessions.length} sessions · {p.sessions.reduce((a, s) => a + s.cours.length, 0)} cours</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+            <button className="btn btn-primary btn-lg" onClick={() => setPhase("quiz")} style={{ minWidth: 200 }}>
+              {Ic.arrow()} {alreadyDone ? "Repasser le Quiz Final" : "Commencer le quiz final"}
+            </button>
+            <button className="btn btn-ghost btn-lg" onClick={onBack}>Retour</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "result") {
+    const finalScore = QUESTIONS.reduce((acc, q, i) => {
+      const ans = answers[i];
+      return acc + (ans !== undefined && ans !== -1 && ans === q.a ? 1 : 0);
+    }, 0);
+    const finalPct = total > 0 ? Math.round(finalScore / total * 100) : 0;
+    const timedOutCount = QUESTIONS.filter((_, i) => answers[i] === -1).length;
+    const grade = finalPct >= 90 ? { l: "Excellent", c: "#34d399", e: "🌟" }
+                : finalPct >= 70 ? { l: "Bien", c: "#22d3ee", e: "✅" }
+                : finalPct >= 50 ? { l: "Passable", c: "#fbbf24", e: "📘" }
+                : { l: "À retravailler", c: "#f87171", e: "💪" };
+    const byModule = {};
+    QUESTIONS.forEach((q, i) => {
+      if (!byModule[q.module]) byModule[q.module] = { total: 0, correct: 0, timedOut: 0 };
+      byModule[q.module].total++;
+      const ans = answers[i];
+      if (ans === -1) byModule[q.module].timedOut++;
+      else if (ans === q.a) byModule[q.module].correct++;
+    });
+    return (
+      <div className="as" style={{ maxWidth: 640, margin: "0 auto" }}>
+        <div className="card" style={{ padding: "32px 28px" }}>
+          <div style={{ textAlign: "center", paddingBottom: 24, borderBottom: "1px solid var(--border)", marginBottom: 24 }}>
+            <div style={{ fontSize: 48, marginBottom: 10 }}>{grade.e}</div>
+            <div className="serif" style={{ fontSize: 26, color: grade.c, marginBottom: 6, fontStyle: "italic" }}>{grade.l}</div>
+            <div style={{ fontSize: 13, color: "var(--text3)", marginBottom: 4 }}>Quiz Final Niveau Intermédiaire</div>
+            <div style={{ fontSize: 11, color: "#34d399" }}>✓ Résultats enregistrés en base de données</div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10, marginBottom: 22 }}>
+            {[
+              { l: "Score", v: `${finalScore}/${total}`, c: grade.c },
+              { l: "Réussite", v: `${finalPct}%`, c: grade.c },
+              { l: "Questions", v: total, c: "var(--text3)" },
+              { l: "Timeouts", v: timedOutCount, c: timedOutCount > 0 ? "#f87171" : "var(--text3)" },
+            ].map(({ l, v, c }) => (
+              <div key={l} style={{ padding: "14px 10px", borderRadius: 8, background: "rgba(255,255,255,.025)", border: "1px solid var(--border)", textAlign: "center" }}>
+                <div className="mono" style={{ fontSize: 20, color: c, marginBottom: 5, fontWeight: 500 }}>{v}</div>
+                <div style={{ fontSize: 10, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".06em" }}>{l}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginBottom: 22 }}>
+            <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: 10 }}>Résultats par module</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+              {parcours.map(p => {
+                const m = byModule[p.title] || { total: 0, correct: 0, timedOut: 0 };
+                const mpct = m.total > 0 ? Math.round(m.correct / m.total * 100) : 0;
+                return (
+                  <div key={p.id} style={{ padding: "10px 14px", borderRadius: 8, background: p.accentDim, border: `1px solid ${p.accentBorder}`, display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontSize: 16, flexShrink: 0 }}>{p.emoji}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 500, color: "var(--text2)", marginBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.title}</div>
+                      <div className="prog prog-sm"><div className="prog-fill" style={{ width: `${mpct}%`, background: `linear-gradient(90deg,${p.accent},${p.accent}88)` }} /></div>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+                      <div className="mono" style={{ fontSize: 12, color: p.accent, flexShrink: 0, fontWeight: 500 }}>{m.correct}/{m.total}</div>
+                      {m.timedOut > 0 && <div style={{ fontSize: 10, color: "#f87171" }}>⏱ {m.timedOut} timeout{m.timedOut > 1 ? "s" : ""}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button className="btn btn-primary btn-lg" style={{ flex: 1, minWidth: 180 }} onClick={() => onComplete({ score: finalScore, pct: finalPct, answers, questions: QUESTIONS, total })}>
+              {Ic.trophy("#060810")} Valider les résultats
+            </button>
+            {finalPct < 70 && (
+              <button className="btn btn-ghost btn-lg" onClick={() => { setPhase("intro"); setAnswers({}); setQi(0); setTimeLeft(TIMER_SECONDS); }}>
+                🔄 Repasser le quiz
+              </button>
+            )}
+            <button className="btn btn-subtle btn-lg" onClick={onBack} style={{ minWidth: 100 }}>Retour</button>
+          </div>
+          <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: 8, background: finalPct >= 70 ? "rgba(52,211,153,0.06)" : "rgba(248,113,113,0.06)", border: `1px solid ${finalPct >= 70 ? "rgba(52,211,153,0.2)" : "rgba(248,113,113,0.2)"}`, textAlign: "center" }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: finalPct >= 70 ? "#34d399" : "#f87171" }}>
+              {finalPct >= 70 ? `✅ Niveau Intermédiaire validé ! Score : ${finalPct}% — Niveau Expert débloqué` : `❌ Score insuffisant (${finalPct}%) — 70% requis. Vous pouvez repasser le quiz.`}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (saving) return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 60, gap: 14 }}>
+      <div className="loading-spin" />
+      <div style={{ fontSize: 13, color: "var(--text3)" }}>Enregistrement des résultats...</div>
+    </div>
+  );
+
+  const q = QUESTIONS[qi];
+  if (!q) return null;
+  const answered = answers[qi] !== undefined;
+  const isTimeout = answers[qi] === -1;
+  const p = parcours.find(p => p.title === q.module);
+  const timerPct = (timeLeft / TIMER_SECONDS) * 100;
+  const timerColor = timeLeft <= 5 ? "#f87171" : timeLeft <= 10 ? "#fbbf24" : "var(--accent)";
+  const timerBg = timeLeft <= 5 ? "rgba(248,113,113,0.12)" : timeLeft <= 10 ? "rgba(251,191,36,0.08)" : "rgba(34,211,238,0.06)";
+  const timerBorder = timeLeft <= 5 ? "rgba(248,113,113,0.3)" : timeLeft <= 10 ? "rgba(251,191,36,0.25)" : "rgba(34,211,238,0.15)";
+
+  return (
+    <div className="au" style={{ maxWidth: 600, margin: "0 auto" }}>
+      <div className="card" style={{ padding: "24px", borderColor: p ? p.accentBorder : "var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 14 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 14 }}>{p?.emoji}</span>
+              <span className="badge badge-outline" style={{ color: p?.accent || "var(--accent)", borderColor: p?.accentBorder || "var(--border2)", fontSize: 9 }}>
+                {q.module}
+              </span>
+              <span style={{ fontSize: 10, color: "var(--text3)" }}>Quiz Final · Intermédiaire</span>
+            </div>
+            <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+              {QUESTIONS.map((_, i) => {
+                const ans = answers[i];
+                const isT = ans === -1;
+                const isDone = ans !== undefined;
+                const isOk = isDone && !isT && ans === QUESTIONS[i].a;
+                return (
+                  <div key={i} style={{
+                    height: 3, width: 22, borderRadius: 99,
+                    background: isDone
+                      ? (isOk ? "#34d399" : isT ? "#fbbf24" : "#f87171")
+                      : i === qi ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.07)",
+                    transition: "all .3s"
+                  }} />
+                );
+              })}
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, marginLeft: 16, flexShrink: 0 }}>
+            <div className="mono" style={{ fontSize: 20, fontWeight: 300, color: p?.accent || "var(--accent)" }}>
+              {qi + 1}<span style={{ fontSize: 13, color: "var(--text3)" }}>/{total}</span>
+            </div>
+            {!answered && (
+              <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "3px 10px", borderRadius: 99, background: timerBg, border: `1px solid ${timerBorder}`, transition: "all 0.4s" }}>
+                {Ic.clock(timerColor, 11)}
+                <span className={`mono ${timeLeft <= 5 ? "timer-w" : ""}`} style={{ fontSize: 13, fontWeight: 700, color: timerColor, transition: "color 0.3s", minWidth: 24, textAlign: "right" }}>
+                  {timeLeft}s
+                </span>
+              </div>
+            )}
+            {answered && isTimeout && (
+              <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "3px 10px", borderRadius: 99, background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.2)" }}>
+                <span style={{ fontSize: 11, color: "#fbbf24", fontWeight: 600 }}>⏱ Timeout</span>
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{ marginBottom: 18 }}>
+          <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text)", lineHeight: 1.55 }}>{q.q}</div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {q.opts.map((opt, i) => {
+            const isPicked = answers[qi] === i;
+            const isCorrect = i === q.a;
+            const showResult = answered;
+            let bg = "rgba(255,255,255,.025)", border = "var(--border)", color = "var(--text2)";
+            if (showResult && isCorrect) { bg = "rgba(52,211,153,.08)"; border = "rgba(52,211,153,.35)"; color = "#34d399"; }
+            else if (showResult && isPicked && !isCorrect) { bg = "rgba(248,113,113,.07)"; border = "rgba(248,113,113,.3)"; color = "#f87171"; }
+            return (
+              <button key={i} disabled={answered} onClick={() => handlePick(i)}
+                style={{ padding: "12px 16px", borderRadius: 9, background: bg, border: `1px solid ${border}`, color, fontSize: 13, textAlign: "left", cursor: answered ? "default" : "pointer", transition: "all .2s", display: "flex", alignItems: "center", gap: 10 }}>
+                <span className="mono" style={{ fontSize: 11, opacity: .5, flexShrink: 0 }}>{String.fromCharCode(65 + i)}</span>
+                {opt}
+                {showResult && isCorrect && <span style={{ marginLeft: "auto", color: "#34d399", fontSize: 13 }}>✓</span>}
+                {showResult && isPicked && !isCorrect && <span style={{ marginLeft: "auto", color: "#f87171", fontSize: 13 }}>✗</span>}
+              </button>
+            );
+          })}
+        </div>
+        {answered && !isTimeout && (
+          <div style={{ marginTop: 14, padding: "10px 14px", borderRadius: 8, background: answers[qi] === q.a ? "rgba(52,211,153,.05)" : "rgba(248,113,113,.05)", border: `1px solid ${answers[qi] === q.a ? "rgba(52,211,153,.15)" : "rgba(248,113,113,.15)"}` }}>
+            <div style={{ fontSize: 12, color: answers[qi] === q.a ? "#34d399" : "#f87171", fontWeight: 600, marginBottom: q.expl ? 4 : 0 }}>
+              {answers[qi] === q.a ? "✓ Bonne réponse !" : `✗ Mauvaise réponse — La bonne réponse était : ${q.opts[q.a]}`}
+            </div>
+            {q.expl && <div style={{ fontSize: 11.5, color: "var(--text3)", lineHeight: 1.5 }}>{q.expl}</div>}
+          </div>
+        )}
+        {answered && isTimeout && (
+          <div style={{ marginTop: 14, padding: "10px 14px", borderRadius: 8, background: "rgba(251,191,36,.05)", border: "1px solid rgba(251,191,36,.15)" }}>
+            <div style={{ fontSize: 12, color: "#fbbf24", fontWeight: 600, marginBottom: 4 }}>⏱ Temps écoulé — Bonne réponse : {q.opts[q.a]}</div>
+          </div>
+        )}
+        <div style={{ marginTop: 16 }}>
+          <div style={{ height: 3, borderRadius: 99, background: "rgba(255,255,255,.05)", overflow: "hidden" }}>
+            <div style={{ height: "100%", borderRadius: 99, background: timerColor, width: `${timerPct}%`, transition: "width 1s linear, background .3s" }} />
+          </div>
         </div>
       </div>
     </div>
@@ -1336,7 +1387,20 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
   const [showProfile, setShowProfile] = useState(false);
   const [activeNav, setActiveNav] = useState("dash");
 
-  const { enrollInSession, onCoursConsulted, onSessionComplete } = useDashboardBDD({ profil:"PROFESSIONNEL", niveau:"INTERMEDIAIRE" });
+  // ── Recommandations IA (une seule fois par niveau) ────────────
+  const {
+    recommendations: aiRecos,
+    loading: aiLoading,
+    showModal: showRecoModal,
+    triggerRecommendation,
+    consultRecommendation,
+    closeModal: closeRecoModal,
+    reset: resetAI,
+  } = useRecommendationOnce({ userId, role: 'PRO', level: 'INTERMEDIAIRE' });
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [pendingContinue, setPendingContinue] = useState(null);
+
+  const { enrollInSession, onCoursConsulted, onSessionComplete, onFinalQuizComplete } = useDashboardBDD({ profil:"PROFESSIONNEL", niveau:"INTERMEDIAIRE" });
 
   // ── Récupérer le profil complet depuis la BDD ──
   useEffect(()=>{
@@ -1435,6 +1499,28 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
   const xp = completedSessions.size*30+[...coursQuizDone].length*5+sessionQuizDone.size*20+(finalQuizDone?50:0);
   const pct = TOTAL_SESSIONS>0?Math.round(completedSessions.size/TOTAL_SESSIONS*100):0;
   const allSessionsDone = TOTAL_SESSIONS>0&&completedSessions.size>=TOTAL_SESSIONS;
+
+  // ── Achievements dynamiques ──────────────────────────────────────────
+  const achieveProgressState = useMemo(() => ({
+    completedSessions, completedCours, coursQuizDone, sessionQuizDone,
+    finalQuizDone, finalQuizScore,
+    allSessionsDone: TOTAL_SESSIONS > 0 && completedSessions.size === TOTAL_SESSIONS,
+    progressionPct: TOTAL_SESSIONS > 0 ? Math.round(completedSessions.size / TOTAL_SESSIONS * 100) : 0,
+    xp: completedSessions.size * 30 + [...coursQuizDone].length * 5 + sessionQuizDone.size * 20 + (finalQuizDone ? 150 : 0),
+    analytics: { quizScores: [], avgScore: 0, successRate: 0 },
+  }), [completedSessions, completedCours, coursQuizDone, sessionQuizDone, finalQuizDone, finalQuizScore, TOTAL_SESSIONS]);
+
+  const { newlyUnlocked: newAchievements, clearNewlyUnlocked } = useAchievements({ niveau: 'INTERMEDIAIRE', progressState: achieveProgressState });
+  const [toastAch, setToastAch] = useState(null);
+
+  useEffect(() => {
+    if (newAchievements.length > 0) {
+      setToastAch(newAchievements[0]);
+      clearNewlyUnlocked();
+      const t = setTimeout(() => setToastAch(null), 4000);
+      return () => clearTimeout(t);
+    }
+  }, [newAchievements, clearNewlyUnlocked]);
   const isSessionUnlocked = useCallback((pIdx,sIdx)=>{
     if(!parcours[pIdx]) return false;
     if(pIdx===0&&sIdx===0) return true;
@@ -1468,18 +1554,39 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
     const sessId=view.sessionId;
     setSessionQuizDone(p=>{const n=new Set(p);n.add(sessId);return n;});
     setCompletedSessions(p=>{const n=new Set(p);n.add(sessId);return n;});
-    go("dash");
+
     if(payload?.answers&&payload?.session){
-      onSessionComplete({ sessionTitle:payload.session.title, score:payload.score, total:payload.total });
+      onSessionComplete({
+        sessionTitle: payload.session.title,
+        quizId: payload.quizId || payload.quiz?.id || null,
+        questions: payload.questions || [],
+        answersObj: payload.answers || {},
+        score: payload.score,
+        total: payload.total,
+      });
+      // Les recommandations sont générées uniquement après le quiz FINAL du niveau.
     }
+    go("dash");
   };
 
   const handleFinalQuizComplete = async (payload) => {
     const score = payload?.score ?? payload?.correctCount ?? 0;
     const pct = payload?.pct ?? 0;
     setFinalQuizDone(true);
-    setFinalQuizScore({ score, pct });
+    setFinalQuizScore({ score, pct, attempts: (finalQuizScore?.attempts ?? 0) + 1 });
     go("dash");
+
+    // ✅ CORRIGÉ : sauvegarde BDD du quiz final avec questions, answersObj et label
+    onFinalQuizComplete?.({
+      sessionTitle: "Quiz Final — Niveau Intermédiaire",
+      label: "Quiz Final — Niveau Intermédiaire",
+      niveauLabel: "Intermédiaire",
+      quizId: payload?.quizId || null,
+      questions: payload?.questions || [],
+      answersObj: payload?.answersObj || payload?.answers || {},
+      score,
+      total: payload?.total ?? score,
+    });
 
     // ✅ Toujours marquer le niveau comme complété (indépendamment du score)
     try {
@@ -1508,6 +1615,11 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
         detail: { niveau: "INTERMEDIAIRE", nextLevel: "EXPERT" }
       }));
     }
+
+    // ── Recommandations IA ──────────────────────────────────────
+    // Génère une seule fois (même si score < 70%). Si déjà générée → réaffiche.
+    const questions = payload?.questions || [];
+    triggerRecommendation();
   };
 
   const markCours = id=>setCompletedCours(p=>{const n=new Set(p);n.add(id);return n;});
@@ -1542,6 +1654,31 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
       <style>{S}</style>
       {showProfile&&<ProfileModal user={user} userId={userId} onSave={u=>{saveUser(u);setShowProfile(false);}} onClose={()=>setShowProfile(false)} />}
 
+      {/* ── Modal Recommandations IA ── */}
+      {(showRecoModal || aiLoading) && (
+        <AIRecommendationsModal
+          recommendations={aiRecos}
+          loading={aiLoading}
+          profil="PRO"
+          onClose={() => { closeRecoModal(); resetAI(); setPendingContinue(null); }}
+          onContinue={() => {
+            closeRecoModal();
+            resetAI();
+            if (pendingContinue) { pendingContinue(); setPendingContinue(null); }
+          }}
+        />
+      )}
+
+      {/* ── Modal Historique Recommandations ── */}
+      {showHistoryModal && (
+        <RecommendationsHistoryModal
+          userId={userId}
+          profil="PRO"
+          niveau="INTERMEDIAIRE"
+          onClose={() => setShowHistoryModal(false)}
+        />
+      )}
+
       <div className="app">
         {/* ═══ SIDEBAR ═══ */}
         <nav className="sidebar">
@@ -1558,7 +1695,7 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
           <div style={{ flex:1, overflowY:"auto", padding:"6px 0" }}>
             <div className="nav-section-label">Général</div>
             {NAV_ITEMS.map(({id,label,icon:Icon})=>(
-              <div key={id} className={`nav-link ${activeNav===id?"active":""}`} onClick={()=>{setActiveNav(id);go("dash");}}>
+              <div key={id} className={`nav-link ${activeNav===id?"active":""}`} onClick={()=>{setActiveNav(id);if(view.s!=="dash")go("dash");}}>
                 {Icon(activeNav===id?"var(--accent)":"currentColor")} {label}
               </div>
             ))}
@@ -1567,13 +1704,13 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
             {allSessionsDone && (
               <div
                 className={`nav-link ${view.s==="finalquiz"?"active":""}`}
-                style={{ color: finalQuizDone ? "#34d399" : "var(--accent2)", marginTop: 2 }}
+                style={{ color: finalQuizDone ? ((finalQuizScore?.pct??0)>=70 ? "#34d399" : "#f87171") : "var(--accent2)", marginTop: 2 }}
                 onClick={() => go("finalquiz")}
               >
-                {finalQuizDone ? Ic.check("#34d399") : Ic.zap("var(--accent2)")}
+                {finalQuizDone ? ((finalQuizScore?.pct??0)>=70 ? Ic.check("#34d399") : <span style={{fontSize:12}}>✗</span>) : Ic.zap("var(--accent2)")}
                 <span style={{ flex: 1 }}>Quiz Final</span>
                 {finalQuizDone
-                  ? <span style={{ fontSize: 9, fontWeight: 700, color: "#34d399", padding: "1px 6px", borderRadius: 99, background: "rgba(52,211,153,.1)", border: "1px solid rgba(52,211,153,.2)" }}>✓</span>
+                  ? <span style={{ fontSize: 9, fontWeight: 700, color: (finalQuizScore?.pct??0)>=70?"#34d399":"#f87171", padding: "1px 6px", borderRadius: 99, background: (finalQuizScore?.pct??0)>=70?"rgba(52,211,153,.1)":"rgba(248,113,113,.1)", border: `1px solid ${(finalQuizScore?.pct??0)>=70?"rgba(52,211,153,.2)":"rgba(248,113,113,.2)"}` }}>{finalQuizScore?.pct}% {(finalQuizScore?.pct??0)>=70?"✓":"✗"}</span>
                   : <span style={{ fontSize: 9, fontWeight: 700, color: "var(--accent2)", padding: "1px 6px", borderRadius: 99, background: "rgba(167,139,250,.1)", border: "1px solid rgba(167,139,250,.2)" }}>NEW</span>
                 }
               </div>
@@ -1636,7 +1773,8 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
               {label:"Expert",       emoji:"🔥", route:"/DashboardProExpert",    color:"#f87171"},
             ].map(({label,emoji,route,color})=>{
               const isCur=!route;
-              const isLocked=label==="Expert"?!(allSessionsDone&&finalQuizDone):false;
+              const quizPassed=finalQuizDone&&(finalQuizScore?.pct??0)>=70;
+              const isLocked=label==="Expert"?!(allSessionsDone&&quizPassed):false;
               return (
                 <div key={label}
                   onClick={()=>{ if(!isCur&&!isLocked){ if(onNavigate)onNavigate(route); else navigate(route); } }}
@@ -1713,8 +1851,14 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
 
           <main className="page">
 
-            {/* ─── DASHBOARD ─── */}
-            {view.s==="dash"&&(
+            {/* ─── Sections de navigation ─── */}
+            {view.s==="dash"&&activeNav==="sessions"&&(<SessionsView parcours={parcours} completedSessions={completedSessions} sessionQuizDone={sessionQuizDone} isSessionUnlocked={isSessionUnlocked} onGoToSession={(pIdx,sessId)=>go("session",pIdx,sessId)} />)}
+            {view.s==="dash"&&activeNav==="modules"&&(<ModulesView parcours={parcours} completedSessions={completedSessions} completedCours={completedCours} coursQuizDone={coursQuizDone} isSessionUnlocked={isSessionUnlocked} onGoToSession={(pIdx,sessId)=>go("session",pIdx,sessId)} />)}
+            {view.s==="dash"&&activeNav==="analytiques"&&(<AnalyticsView analytics={{ quizScores:[], successRate:0, avgScore:0, studyTime:completedCours.size*5, lastActivity:null }} progressionPct={pct} completedSessions={completedSessions} completedCours={completedCours} sessionQuizDone={sessionQuizDone} coursQuizDone={coursQuizDone} finalQuizDone={finalQuizDone} finalQuizScore={finalQuizScore} TOTAL_SESSIONS={TOTAL_SESSIONS} TOTAL_COURS={TOTAL_COURS} xp={xp} mastery={{ label:pct>=90?"Expert":pct>=60?"Avancé":pct>=30?"Intermédiaire":"Débutant", color:pct>=90?"#34d399":pct>=60?"#22d3ee":pct>=30?"#a78bfa":"#f87171", emoji:pct>=90?"🌟":pct>=60?"⚡":pct>=30?"📈":"🌱" }} accent="var(--accent)" />)}
+            {view.s==="dash"&&activeNav==="achievements"&&(<AchievementsView niveau="INTERMEDIAIRE" progressState={achieveProgressState} />)}
+
+            {/* ─── DASHBOARD PRINCIPAL ─── */}
+            {view.s==="dash"&&!["sessions","modules","analytiques","achievements"].includes(activeNav)&&(
               <>
                 {/* KPIs */}
                 <div className="au" style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:12, marginBottom:22 }}>
@@ -1807,7 +1951,7 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                               <div style={{ fontSize:15, fontWeight:700, color:"var(--accent2)", marginBottom:4 }}>Quiz Final — Niveau Intermédiaire</div>
                               <div style={{ fontSize:12.5, color:"var(--text3)", lineHeight:1.55 }}>
                                 Toutes les sessions sont complétées · Validez l'ensemble du niveau<br/>
-                                <span style={{ color:"#fbbf24", fontWeight:500 }}>⚠️ Une seule tentative par compte</span>
+                                <span style={{ color:"#fbbf24", fontWeight:500 }}>⚠️ Tentatives illimitées — score ≥ 70% requis</span>
                               </div>
                             </div>
                           </div>
@@ -1842,13 +1986,15 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                     )}
 
                     {/* Card Expert — visible seulement après Quiz Final validé */}
-                    {finalQuizDone && (
+                    {finalQuizDone && (() => {
+                      const quizPassed = (finalQuizScore?.pct ?? 0) >= 70;
+                      return quizPassed ? (
                     <div className="card au d4" style={{ padding:"20px 24px", marginBottom:18, borderColor:"rgba(248,113,113,.25)", background:"rgba(248,113,113,.03)", display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
                       <div style={{ display:"flex", alignItems:"center", gap:14 }}>
                         <div style={{ width:48, height:48, borderRadius:12, background:"rgba(248,113,113,.12)", border:"1px solid rgba(248,113,113,.3)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, flexShrink:0 }}>🔥</div>
                         <div>
-                          <div style={{ fontSize:14, fontWeight:700, color:"#f87171", marginBottom:3 }}>Niveau Expert débloqué !</div>
-                          <div style={{ fontSize:12, color:"var(--text3)" }}>Quiz Final Intermédiaire validé · Passez à l'étape suivante</div>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#f87171", marginBottom:3 }}>Niveau Expert débloqué ! — Score Quiz Final : {finalQuizScore?.pct}% ✓</div>
+                          <div style={{ fontSize:12, color:"var(--text3)" }}>Score ≥ 70% obtenu · Quiz Final Intermédiaire validé · Passez à l'étape suivante</div>
                         </div>
                       </div>
                       <button className="btn btn-lg" style={{ background:"#f87171", color:"#060810", fontWeight:700 }}
@@ -1856,7 +2002,21 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                         {Ic.trophy("#060810")} Niveau Expert
                       </button>
                     </div>
-                    )}
+                      ) : (
+                    <div className="card au d4" style={{ padding:"20px 24px", marginBottom:18, borderColor:"rgba(248,113,113,.25)", background:"rgba(248,113,113,.03)", display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
+                      <div style={{ display:"flex", alignItems:"center", gap:14 }}>
+                        <div style={{ width:48, height:48, borderRadius:12, background:"rgba(248,113,113,.12)", border:"1px solid rgba(248,113,113,.3)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, flexShrink:0 }}>❌</div>
+                        <div>
+                          <div style={{ fontSize:14, fontWeight:700, color:"#f87171", marginBottom:3 }}>Score insuffisant — Quiz Final : {finalQuizScore?.pct}% (requis : ≥ 70%)</div>
+                          <div style={{ fontSize:12, color:"var(--text3)" }}>Révisez le contenu du niveau Intermédiaire pour progresser vers le niveau Expert</div>
+                        </div>
+                      </div>
+                      <div style={{ padding:"8px 14px", borderRadius:8, background:"rgba(248,113,113,.08)", border:"1px solid rgba(248,113,113,.2)", fontSize:12, color:"#f87171", fontWeight:600 }}>
+                        🔒 Niveau Expert verrouillé
+                      </div>
+                    </div>
+                      );
+                    })()}
                   </>
                 )}
 
@@ -1931,19 +2091,24 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                   )}
                 </div>
 
-                {allSessionsDone&&(
-                  <div className="card as" style={{ padding:"28px 32px", marginTop:18, borderColor:finalQuizDone?"rgba(52,211,153,.2)":"rgba(167,139,250,.2)", background:finalQuizDone?"rgba(52,211,153,.03)":"rgba(167,139,250,.03)" }}>
+                {allSessionsDone&&(()=>{
+                  const quizPassed=finalQuizDone&&(finalQuizScore?.pct??0)>=70;
+                  const quizFailed=finalQuizDone&&(finalQuizScore?.pct??0)<70;
+                  return (
+                  <div className="card as" style={{ padding:"28px 32px", marginTop:18, borderColor:quizPassed?"rgba(52,211,153,.2)":quizFailed?"rgba(248,113,113,.2)":"rgba(167,139,250,.2)", background:quizPassed?"rgba(52,211,153,.03)":quizFailed?"rgba(248,113,113,.03)":"rgba(167,139,250,.03)" }}>
                     <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:16 }}>
                       <div>
                         <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:6 }}>
-                          <div style={{ fontSize:28 }}>{finalQuizDone?"🏆":"⚡"}</div>
+                          <div style={{ fontSize:28 }}>{quizPassed?"🏆":quizFailed?"❌":"⚡"}</div>
                           <div className="serif" style={{ fontSize:24, color:"var(--text)", fontStyle:"italic" }}>
-                            {finalQuizDone?"Parcours Intermédiaire accompli":"Toutes les sessions complétées"}
+                            {quizPassed?"Parcours Intermédiaire accompli":quizFailed?"Quiz Final — Score insuffisant":"Toutes les sessions complétées"}
                           </div>
                         </div>
                         <p style={{ fontSize:13, color:"var(--text3)" }}>
-                          {finalQuizDone
-                            ? `Toutes sessions + Quiz de session + Quiz Final validés · ${xp} XP accumulés${finalQuizScore?.pct != null ? ` · Score final ${finalQuizScore.pct}%` : ""}`
+                          {quizPassed
+                            ? `Toutes sessions + Quiz de session + Quiz Final validés · ${xp} XP accumulés · Score final ${finalQuizScore?.pct}% ✓`
+                            : quizFailed
+                            ? `Score obtenu : ${finalQuizScore?.pct}% — Un score ≥ 70% est requis pour accéder au niveau Expert. Révisez le contenu pour progresser.`
                             : "Passez le Quiz Final pour valider officiellement votre niveau"
                           }
                         </p>
@@ -1957,7 +2122,7 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                           >
                             {Ic.zap("#060810")} Quiz Final
                           </button>
-                        ) : (
+                        ) : quizPassed ? (
                           <>
                             <div style={{ display:"inline-flex", alignItems:"center", gap:8, padding:"9px 18px", borderRadius:8, background:"rgba(52,211,153,.08)", border:"1px solid rgba(52,211,153,.2)", fontSize:13, fontWeight:600, color:"#34d399" }}>
                               {Ic.trophy("#34d399")} Niveau Expert débloqué
@@ -1965,12 +2130,25 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                             <button className="btn btn-primary btn-sm" onClick={()=>{ if(onNavigate)onNavigate("/DashboardProExpert"); else navigate("/DashboardProExpert"); }}>
                               Passer au niveau Expert {Ic.arrow()}
                             </button>
+                            <button className="btn btn-sm" style={{ background:"rgba(99,102,241,0.15)", border:"1px solid rgba(99,102,241,0.35)", color:"#a5b4fc" }} onClick={()=>consultRecommendation()}>
+                              📋 Consulter recommandation
+                            </button>
                           </>
+                        ) : (
+                          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                            <button className="btn btn-sm" style={{ background: "rgba(248,113,113,.12)", border: "1px solid rgba(248,113,113,.3)", color: "#f87171", fontWeight: 700 }} onClick={() => go("finalquiz")}>
+                              🔄 Repasser le Quiz Final
+                            </button>
+                            <div style={{ padding: "8px 14px", borderRadius: 8, background: "rgba(248,113,113,.06)", border: "1px solid rgba(248,113,113,.15)", fontSize: 12, color: "#f87171" }}>
+                              🔒 Score 70% requis — Niveau Expert verrouillé
+                            </div>
+                          </div>
                         )}
                       </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </>
             )}
 
@@ -2019,9 +2197,4775 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
           </main>
         </div>
       </div>
+      {/* Achievement Toast */}
+      {toastAch && <AchievementToast achievement={toastAch} onClose={() => setToastAch(null)} />}
+
+      {/* CyberBot — Assistant Cybersécurité */}
+      <ChatbotButton accentColor="#8b5cf6" position={{ bottom: 24, right: 24 }} />
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
