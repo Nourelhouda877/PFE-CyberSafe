@@ -40,9 +40,18 @@ class ProProgressionService {
      * @param {string} niveau - Niveau terminé ('DEBUTANT', 'INTERMEDIAIRE', 'EXPERT')
      * @returns {Promise<Object>} Résultat du passage au niveau suivant
      */
-    async completeLevelAndAdvance(niveau) {
+    async completeLevelAndAdvance(niveau, score = null, label = null) {
         try {
-            const response = await api.post(`/api/sessions/pro/level-complete/${niveau}`);
+            const body = {};
+            if (score !== null && score !== undefined) {
+                body.score = score;
+                body.label = label || `Quiz Final Niveau ${
+                    niveau === 'DEBUTANT' ? 'Débutant'
+                    : niveau === 'INTERMEDIAIRE' ? 'Intermédiaire'
+                    : 'Expert'
+                }`;
+            }
+            const response = await api.post(`/api/sessions/pro/level-complete/${niveau}`, body);
             return response.data;
         } catch (error) {
             console.error(`Erreur lors du passage au niveau ${niveau}:`, error);

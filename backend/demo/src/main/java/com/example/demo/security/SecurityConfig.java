@@ -1,8 +1,10 @@
 package com.example.demo.security;
 
-import java.util.List;
+import java.util.ArrayList;
+import java.util.List;c
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -38,6 +40,13 @@ public class SecurityConfig {
     @Autowired
     private OAuth2AuthenticationSuccessHandler oauth2SuccessHandler;
 
+    // ── URLs du frontend : locale + ngrok (optionnelle) ────────────
+    @Value("${app.frontend.url:http://localhost:5173}")
+    private String frontendUrl;
+
+    @Value("${app.ngrok.frontend.url:}")
+    private String ngrokFrontendUrl;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
@@ -49,7 +58,7 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
 
             // Stateless session (JWT)
-            .sessionManagement(sess -> 
+            .sessionManagement(sess ->
                 sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
 
@@ -57,6 +66,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/auth/**").permitAll()
+                .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/oauth2/**").permitAll()
                 .requestMatchers("/unauthorized").permitAll()
                 // ✅ Chatbot rules AVANT la règle générique /api/**
@@ -71,38 +81,22 @@ public class SecurityConfig {
                 // Sessions & cours
                 .requestMatchers("/api/sessions/pro/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/sessions/**").permitAll()
+                // Attestations
+                .requestMatchers("/api/attestations/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/cours/**").permitAll()
                 // Toutes les autres routes /api/** nécessitent une auth
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll()
             )
 
-            // 🔥 IMPORTANT: disable default login page
-            .formLogin(form -> form.disable())
-            .httpBasic(basic -> basic.disable())
-
-            // OAuth2 login (optional)
+            // OAuth2
             .oauth2Login(oauth2 -> oauth2
-                .userInfoEndpoint(userInfo -> 
-                    userInfo.userService(oauth2UserService)
-                )
-                .authorizationEndpoint(auth ->
-                    // ✅ CORRECTION : Utiliser le HttpSessionOAuth2AuthorizationRequestRepository
-                    // pour persister les paramètres OAuth en session (côté serveur),
-                    // ce qui est plus fiable que les cookies SameSite=Lax sur redirect cross-origin.
-                    auth.authorizationRequestRepository(
-                        new org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizationRequestRepository()
-                    )
-                )
+                .userInfoEndpoint(ui -> ui.userService(oauth2UserService))
                 .successHandler(oauth2SuccessHandler)
             )
 
-            // Authentication provider
-            .authenticationProvider(authenticationProvider());
-
-        // Add JWT filter before Spring authentication filter
-        http.addFilterBefore(jwtAuthenticationFilter, 
-                UsernamePasswordAuthenticationFilter.class);
+            // JWT filter
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
@@ -116,21 +110,30 @@ public class SecurityConfig {
 
         CorsConfiguration configuration = new CorsConfiguration();
 
-        configuration.setAllowedOriginPatterns(
-            List.of("http://localhost:5173", "http://127.0.0.1:5173")
-        );
+        // ── Origines : localhost + ngrok ─────────────────────────
+        List<String> allowedOrigins = new ArrayList<>(List.of(
+            "http://localhost:5173",
+            "http://127.0.0.1:5173"
+        ));
 
-        configuration.setAllowedMethods(
-            List.of("GET","POST","PUT","DELETE","OPTIONS")
-        );
+        if (frontendUrl != null && !frontendUrl.isBlank()) {
+            allowedOrigins.add(frontendUrl.trim());
+        }
+        if (ngrokFrontendUrl != null && !ngrokFrontendUrl.isBlank()) {
+            allowedOrigins.add(ngrokFrontendUrl.trim());
+        }
 
+        // Pattern générique pour tous les sous-domaines ngrok (sécurité moindre,
+        // à utiliser seulement en développement si les URLs changent trop souvent)
+        // configuration.setAllowedOriginPatterns(List.of("https://*.ngrok-free.app"));
+
+        configuration.setAllowedOrigins(allowedOrigins);
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 
-        UrlBasedCorsConfigurationSource source =
-                new UrlBasedCorsConfigurationSource();
-
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
 
         return source;
@@ -142,13 +145,9 @@ public class SecurityConfig {
 
     @Bean
     public AuthenticationProvider authenticationProvider() {
-
-        DaoAuthenticationProvider provider =
-                new DaoAuthenticationProvider();
-
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
         provider.setUserDetailsService(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder());
-
         return provider;
     }
 
@@ -160,7 +159,6 @@ public class SecurityConfig {
     @Bean
     public AuthenticationManager authenticationManager(
             AuthenticationConfiguration configuration) throws Exception {
-
         return configuration.getAuthenticationManager();
     }
 }

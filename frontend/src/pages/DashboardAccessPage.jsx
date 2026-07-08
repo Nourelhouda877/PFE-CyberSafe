@@ -163,13 +163,16 @@ function LevelCard({ level, currentLevelId, progressByLevel, index, onClick }) {
   const prog = progressByLevel[level.id] || { sessions: 0, xp: 0 };
   const sessionsCompleted = prog.sessions;
   const xp                = prog.xp;
+  // Expert (le dernier niveau) est "Complété" si son quiz final est passé
+  const isExpertCompleted = isCurrentLevel && level.id === "expert" && Boolean(prog.levelUpUnlocked);
   const pct = level.sessions > 0
     ? Math.min(Math.round((sessionsCompleted / level.sessions) * 100), 100)
     : 0;
 
   let statusLabel = "🔒 Verrouillé", statusColor = "#ccc", statusBg = "#f5f5f5";
-  if (isCurrentLevel) { statusLabel = "🎯 En cours";  statusColor = level.color; statusBg = level.bg; }
-  else if (isPrevLevel){ statusLabel = "✅ Complété"; statusColor = "#10b981";   statusBg = "#d1fae5"; }
+  if (isExpertCompleted)  { statusLabel = "✅ Complété"; statusColor = "#10b981";   statusBg = "#d1fae5"; }
+  else if (isCurrentLevel){ statusLabel = "🎯 En cours";  statusColor = level.color; statusBg = level.bg; }
+  else if (isPrevLevel)   { statusLabel = "✅ Complété"; statusColor = "#10b981";   statusBg = "#d1fae5"; }
 
   return (
     <div
@@ -617,8 +620,8 @@ export default function DashboardAccessPage() {
             {/* Steps */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", marginTop: 28 }}>
               {LEVELS.map((level, i) => {
-                const isDone    = i < currentIdx;
-                const isCurrent = level.id === currentLevelId;
+                const isDone    = i < currentIdx || (level.id === "expert" && Boolean(progressByLevel["expert"]?.levelUpUnlocked));
+                const isCurrent = level.id === currentLevelId && !isDone;
                 const isLocked  = i > currentIdx;
                 return (
                   <div key={i} style={{ display: "flex", alignItems: "center" }}>

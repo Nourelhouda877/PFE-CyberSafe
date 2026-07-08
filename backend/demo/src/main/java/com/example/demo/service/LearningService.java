@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ import com.example.demo.entity.Session;
 import com.example.demo.entity.User;
 import com.example.demo.entity.UserAnswer;
 import com.example.demo.enums.Niveau;
+import com.example.demo.enums.Profil;
 import com.example.demo.enums.QuizType;
 import com.example.demo.repository.QuestionRepository;
 import com.example.demo.repository.QuizRepository;
@@ -51,7 +53,7 @@ public class LearningService {
         this.userAnswerRepository = userAnswerRepository;
     }
 
-    public Map<String, Object> submitGeneralQuiz(Long userId, List<AnswerDTO> answers, Long sessionId) {
+    public Map<String, Object> submitGeneralQuiz(Long userId, List<AnswerDTO> answers, Long sessionId, boolean isFinalOverride) {
 
         System.out.println("[LearningService] submitGeneralQuiz called: userId=" + userId
                 + ", sessionId=" + sessionId
@@ -192,22 +194,35 @@ public class LearningService {
             System.err.println("[LearningService] Failed to save Score: " + scoreEx.getMessage());
         }
 
-        // LEVEL UPDATE: only for FINAL quizzes
+        // LEVEL UPDATE: only for FINAL quizzes AND only if ALL sessions of the current level are completed
         try {
-            boolean isFinalQuiz = resolvedQuiz != null &&
-                com.example.demo.enums.QuizType.FINAL.equals(resolvedQuiz.getType());
+            boolean isFinalQuiz = isFinalOverride || (resolvedQuiz != null &&
+                com.example.demo.enums.QuizType.FINAL.equals(resolvedQuiz.getType()));
 
-            if (isFinalQuiz) {
-                if (oldNiveau == Niveau.DEBUTANT && percentage >= 70) {
-                    newNiveau = Niveau.INTERMEDIAIRE;
-                } else if (oldNiveau == Niveau.INTERMEDIAIRE && percentage >= 70) {
-                    newNiveau = Niveau.EXPERT;
+            if (isFinalQuiz && percentage >= 70) {
+                // ── Vérifier que toutes les sessions du niveau actuel sont terminées ──
+                // Un utilisateur ne peut pas monter de niveau si des sessions sont encore incomplètes,
+                // même s'il réussit le quiz final avec un bon score.
+                boolean allSessionsDone = areAllSessionsCompleted(user.getId(), oldNiveau, user.getProfil());
+
+                if (!allSessionsDone) {
+                    System.out.println("[LearningService] Level NOT updated: not all sessions are completed for niveau="
+                            + oldNiveau + " userId=" + user.getId());
+                } else {
+                    if (oldNiveau == Niveau.DEBUTANT) {
+                        newNiveau = Niveau.INTERMEDIAIRE;
+                    } else if (oldNiveau == Niveau.INTERMEDIAIRE) {
+                        newNiveau = Niveau.EXPERT;
+                    }
+                    if (!newNiveau.equals(oldNiveau)) {
+                        user.setNiveau(newNiveau);
+                        userRepository.save(user);
+                        System.out.println("[LearningService] Niveau updated (FINAL quiz + all sessions done): "
+                                + oldNiveau + " -> " + newNiveau);
+                    }
                 }
-                if (!newNiveau.equals(oldNiveau)) {
-                    user.setNiveau(newNiveau);
-                    userRepository.save(user);
-                    System.out.println("[LearningService] Niveau updated (FINAL quiz): " + oldNiveau + " -> " + newNiveau);
-                }
+            } else if (isFinalQuiz) {
+                System.out.println("[LearningService] No level change: final quiz score " + percentage + "% < 70%");
             } else {
                 System.out.println("[LearningService] No level change: quiz is not FINAL type");
             }
@@ -248,6 +263,69 @@ public class LearningService {
         }
 
         return buildResult(percentage, correctCount, total, oldNiveau, newNiveau, recommended, optional);
+    }
+
+    /**
+     * Vérifie que toutes les sessions d'un niveau sont complétées par l'utilisateur.
+     *
+     * Une session est considérée complétée si l'utilisateur est inscrit à cette session
+     * (enregistrement dans user_sessions via SessionRepository).
+     *
+     * Condition obligatoire avant toute montée de niveau.
+     */
+    private boolean areAllSessionsCompleted(Long userId, Niveau niveau, Profil profil) {
+        try {
+            // Récupérer toutes les sessions du niveau pour ce profil
+            Profil effectiveProfil = (profil != null) ? profil : Profil.ENFANT;
+            List<Session> sessionsForLevel = sessionRepository
+                    .findByProfilAndNiveauOrderByOrdre(effectiveProfil, niveau);
+
+            if (sessionsForLevel == null || sessionsForLevel.isEmpty()) {
+                // Pas de sessions trouvées avec ce profil → essayer sans filtre profil
+                sessionsForLevel = sessionRepository.findAll().stream()
+                        .filter(s -> niveau.equals(s.getNiveau()))
+                        .collect(Collectors.toList());
+            }
+
+            if (sessionsForLevel.isEmpty()) {
+                System.out.println("[LearningService] No sessions found for niveau=" + niveau
+                        + " profil=" + effectiveProfil + " — allowing level up");
+                return true; // Pas de sessions à vérifier
+            }
+
+            int totalSessions = sessionsForLevel.size();
+
+            // Compter les sessions complétées (l'utilisateur est inscrit = a soumis le quiz)
+            Set<Long> completedIds = new java.util.HashSet<>();
+            try {
+                List<Long> viaQuiz = scoreRepository.findCompletedSessionIdsByUserId(userId);
+                if (viaQuiz != null) completedIds.addAll(viaQuiz);
+            } catch (Exception ignored) {}
+            try {
+                List<Long> viaDirect = scoreRepository.findDirectSessionIdsByUserId(userId);
+                if (viaDirect != null) completedIds.addAll(viaDirect);
+            } catch (Exception ignored) {}
+
+            // Vérifier via user_sessions (enrollment)
+            User userCheck = userRepository.findById(userId).orElse(null);
+            if (userCheck != null && userCheck.getSessions() != null) {
+                userCheck.getSessions().forEach(s -> completedIds.add(s.getId()));
+            }
+
+            long completedForLevel = sessionsForLevel.stream()
+                    .filter(s -> completedIds.contains(s.getId()))
+                    .count();
+
+            System.out.println("[LearningService] areAllSessionsCompleted: userId=" + userId
+                    + " niveau=" + niveau + " completed=" + completedForLevel + "/" + totalSessions);
+
+            return completedForLevel >= totalSessions;
+
+        } catch (Exception e) {
+            System.err.println("[LearningService] areAllSessionsCompleted check failed: " + e.getMessage());
+            // En cas d'erreur, ne pas bloquer la montée de niveau pour ne pas créer une régression
+            return true;
+        }
     }
 
     private Map<String, Object> buildResult(double score, int correct, int total,

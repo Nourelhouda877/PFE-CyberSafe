@@ -1,6 +1,7 @@
 package com.example.demo.controller;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,13 +18,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.demo.entity.User;
 import com.example.demo.enums.Niveau;
-import com.example.demo.enums.Profil;
 import com.example.demo.payload.ApiResponse;
 import com.example.demo.payload.NiveauRequest;
 import com.example.demo.payload.UpdateProfileRequest;
 import com.example.demo.payload.UserProfileResponse;
 import com.example.demo.repository.ScoreRepository;
 import com.example.demo.repository.SessionRepository;
+import com.example.demo.service.NotificationService;
 import com.example.demo.service.UserService;
 
 @RestController
@@ -33,13 +34,16 @@ public class UserController {
     private final UserService userService;
     private final ScoreRepository scoreRepository;
     private final SessionRepository sessionRepository;
+    private final NotificationService notificationService;
 
     public UserController(UserService userService,
                           ScoreRepository scoreRepository,
-                          SessionRepository sessionRepository) {
+                          SessionRepository sessionRepository,
+                          NotificationService notificationService) {
         this.userService = userService;
         this.scoreRepository = scoreRepository;
         this.sessionRepository = sessionRepository;
+        this.notificationService = notificationService;
     }
 
     @PostMapping
@@ -90,55 +94,12 @@ public class UserController {
         Double score = userService.getAverageScore(currentUser.getId());
         UserProfileResponse profile = UserProfileResponse.from(currentUser, quizCompleted, score);
 
-        // ── Override niveau with the EFFECTIVE level computed from actual quiz completions ──
-        // IMPORTANT: Only auto-correct the DB niveau when the user has actually completed at
-        // least one final quiz. If no final quiz is done yet, the stored niveau is the one
-        // assigned by the positioning quiz (e.g. INTERMEDIAIRE or EXPERT) and must NOT be
-        // overridden — otherwise the positioning quiz result gets silently erased.
-        if (currentUser.getProfil() != null) {
-            com.example.demo.enums.Profil profil = currentUser.getProfil();
-            boolean debutantDone      = isFinalQuizCompleted(currentUser.getId(), com.example.demo.enums.Niveau.DEBUTANT,      profil);
-            boolean intermediaireDone = isFinalQuizCompleted(currentUser.getId(), com.example.demo.enums.Niveau.INTERMEDIAIRE, profil);
-
-            boolean anyFinalQuizDone = debutantDone || intermediaireDone;
-
-            if (anyFinalQuizDone) {
-                // At least one final quiz passed → compute effective level from quiz history
-                String effectiveNiveau;
-                if (debutantDone && intermediaireDone) {
-                    effectiveNiveau = "EXPERT";
-                } else if (debutantDone) {
-                    effectiveNiveau = "INTERMEDIAIRE";
-                } else {
-                    effectiveNiveau = "DEBUTANT";
-                }
-
-                // If effective level differs from stored level, correct the DB silently
-                if (currentUser.getNiveau() == null ||
-                    !currentUser.getNiveau().name().equals(effectiveNiveau)) {
-                    try {
-                        com.example.demo.enums.Niveau corrected = com.example.demo.enums.Niveau.valueOf(effectiveNiveau);
-                        userService.updateNiveauByEmail(currentUser.getEmail(), corrected);
-                        System.out.println("[/me] Auto-corrected niveau for user " + currentUser.getEmail()
-                            + ": " + currentUser.getNiveau() + " → " + effectiveNiveau);
-                    } catch (Exception e) {
-                        System.err.println("[/me] Could not auto-correct niveau: " + e.getMessage());
-                    }
-                }
-
-                profile.setNiveau(effectiveNiveau);
-            } else {
-                // No final quiz done yet → trust the stored niveau (set by positioning quiz)
-                // Do NOT overwrite it to DEBUTANT just because no final quiz was found.
-                String storedNiveau = currentUser.getNiveau() != null
-                    ? currentUser.getNiveau().name()
-                    : null;
-                profile.setNiveau(storedNiveau);
-                System.out.println("[/me] No final quiz done — keeping stored niveau: " + storedNiveau
-                    + " for user " + currentUser.getEmail());
-            }
-        }
-
+        // Le niveau est TOUJOURS lu depuis la BDD tel quel.
+        // Il ne doit jamais être modifié automatiquement au login.
+        // La seule façon de changer le niveau est via :
+        //   - POST /api/sessions/pro/level-complete/{niveau}  (quiz final PRO réussi ≥70%)
+        //   - POST /api/users/level                           (quiz de positionnement)
+        //   - POST /api/niveau/evaluate                       (mini-quiz positionnement enfant)
         return ResponseEntity.ok(profile);
     }
 
@@ -161,7 +122,9 @@ public class UserController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiResponse(false, "Accès non autorisé"));
         }
         User updated = userService.updateProfile(id, request);
-        return ResponseEntity.ok(updated);
+        int quizCompleted = userService.getQuizCompletedCount(updated.getId());
+        Double score = userService.getAverageScore(updated.getId());
+        return ResponseEntity.ok(UserProfileResponse.from(updated, quizCompleted, score));
     }
 
     @PutMapping
@@ -177,6 +140,43 @@ public class UserController {
     @GetMapping("/profil/{profil}/niveau/{niveau}")
     public List<User> getByProfilAndNiveau(@PathVariable String profil, @PathVariable String niveau){
         return userService.findByProfilAndNiveau(profil, niveau);
+    }
+
+    /**
+     * POST /api/users/xp
+     * Ajoute des XP au total cumulé de l'utilisateur connecté.
+     * Body: { "xp": 250, "niveau": "DEBUTANT" }   (niveau = label pour le log, optionnel)
+     */
+    @PostMapping("/xp")
+    public ResponseEntity<?> addXp(@RequestBody Map<String, Object> body) {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth == null || !auth.isAuthenticated())
+                return ResponseEntity.status(401).build();
+
+            User user = userService.getUserByEmail(auth.getName());
+
+            int xpToAdd = 0;
+            try { xpToAdd = ((Number) body.get("xp")).intValue(); } catch (Exception ignored) {}
+
+            if (xpToAdd <= 0)
+                return ResponseEntity.badRequest().body(new ApiResponse(false, "La valeur xp doit être > 0"));
+
+            user.addXp(xpToAdd);
+            userService.updateUser(user);
+
+            String niveau = body.containsKey("niveau") ? body.get("niveau").toString() : "?";
+            System.out.println("[XP] +" + xpToAdd + " XP pour " + user.getEmail()
+                + " (niveau " + niveau + ") → total=" + user.getNbXp());
+
+            return ResponseEntity.ok(Map.of(
+                "nbXp",   user.getNbXp(),
+                "added",  xpToAdd,
+                "niveau", niveau
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(new ApiResponse(false, e.getMessage()));
+        }
     }
 
     @PostMapping("/level")
@@ -212,15 +212,24 @@ public class UserController {
                 }
             }
 
-            // ── NOTE: prerequisite quiz check removed for ENFANT ──────────────────
-            // The frontend (DashboardEnfantDebutant, etc.) only calls this endpoint AFTER
-            // the final quiz is passed with score ≥ 70% and the score is saved in DB.
-            // A server-side re-check via isFinalQuizCompleted() caused a race condition:
-            // the score write and level update happen in quick succession, and the DB
-            // read in isFinalQuizCompleted() sometimes ran before the score was committed,
-            // returning false and blocking the transition with a spurious 403.
-            // Security is maintained by isAllowedTransition() which still prevents
-            // level-skipping (DEBUTANT → EXPERT) and backward transitions.
+            // ── Vérification des sessions complétées pour les ENFANTS ────────────────
+            // Pour un ENFANT, la montée de niveau (ex: DEBUTANT → INTERMEDIAIRE) n'est
+            // autorisée que si toutes les sessions du niveau actuel sont terminées.
+            // Pour les PROFESSIONNELS, la vérification est faite dans /api/sessions/pro/level-complete.
+            // Le flag positioning=true (quiz de positionnement initial) bypass cette vérification.
+            if (!isPositioningQuiz
+                    && currentNiveau != null
+                    && !currentNiveau.equals(requestedNiveau)
+                    && com.example.demo.enums.Profil.ENFANT.equals(user.getProfil())) {
+
+                boolean allDone = areAllEnfantSessionsCompleted(user, currentNiveau);
+                if (!allDone) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).body(
+                        new ApiResponse(false,
+                            "Toutes les sessions du niveau " + currentNiveau.name()
+                            + " doivent être complétées avant de passer au niveau suivant."));
+                }
+            }
 
             User updatedUser = userService.updateNiveauByEmail(email, requestedNiveau);
 
@@ -252,28 +261,374 @@ public class UserController {
         return null;
     }
 
-    /** Checks via Score table if the final quiz of a given level was PASSED (score ≥ 70%) */
-    private boolean isFinalQuizCompleted(Long userId, Niveau niveau, Profil profil) {
+    /**
+     * Vérifie que toutes les sessions du niveau actuel sont complétées par l'enfant.
+     *
+     * Une session est considérée complétée si l'utilisateur y est inscrit
+     * (table user_sessions, remplie par POST /api/sessions/{id}/enroll).
+     *
+     * Utilisé dans updateLevel() pour bloquer une montée de niveau anticipée.
+     */
+    /**
+     * Vérifie que toutes les sessions du niveau actuel sont complétées par l'enfant.
+     *
+     * Trois sources combinées en OR pour maximiser la couverture :
+     *   1. Table user_sessions (enrollment via POST /api/sessions/{id}/enroll)
+     *   2. Scores liés à des quiz de session (findCompletedSessionIdsByUserId)
+     *   3. Blob de progression JSON stocké via /api/progression/{niveau}
+     *      (champ completedSessions = tableau d'indices — fallback pour les anciens utilisateurs)
+     */
+    private boolean areAllEnfantSessionsCompleted(com.example.demo.entity.User user, Niveau niveau) {
         try {
-            // Check 1: via direct quiz link — quiz.type=FINAL + session.niveau + session.profil + score ≥ 70
-            // This is the most reliable check. Note: LearningService may save a FINAL-type score
-            // even for session quizzes, so the ≥70 threshold is critical to avoid false positives.
-            List<?> finalScores = scoreRepository.findFinalQuizScores(userId, niveau, profil);
-            if (finalScores != null && !finalScores.isEmpty()) return true;
+            java.util.List<com.example.demo.entity.Session> sessionsForLevel =
+                sessionRepository.findByProfilAndNiveauOrderByOrdre(
+                    com.example.demo.enums.Profil.ENFANT, niveau);
 
-            // Check 2: via explicit label saved by frontend when final quiz is PASSED
-            // Label format: "Quiz Final Niveau DEBUTANT" / "Quiz Final Niveau INTERMEDIAIRE"
-            String labelKeyword = "Quiz Final Niveau " + niveau.name();
-            if (scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, labelKeyword)) return true;
+            if (sessionsForLevel == null || sessionsForLevel.isEmpty()) {
+                return true; // Pas de sessions → on laisse passer
+            }
 
-            // NOTE: No session-count fallback — it was too permissive (triggered on partial completion)
+            int totalSessions = sessionsForLevel.size();
+
+            // ── Source 1 : enrollments (user_sessions) ────────────────────────
+            java.util.Set<Long> enrolledIds = new java.util.HashSet<>();
+            if (user.getSessions() != null) {
+                user.getSessions().forEach(s -> enrolledIds.add(s.getId()));
+            }
+
+            // ── Source 2 : scores liés à des quiz de session ──────────────────
+            try {
+                java.util.List<Long> viaScores = scoreRepository.findCompletedSessionIdsByUserId(user.getId());
+                if (viaScores != null) enrolledIds.addAll(viaScores);
+            } catch (Exception ignored) {}
+            try {
+                java.util.List<Long> viaDirect = scoreRepository.findDirectSessionIdsByUserId(user.getId());
+                if (viaDirect != null) enrolledIds.addAll(viaDirect);
+            } catch (Exception ignored) {}
+
+            long completedViaEnrollment = sessionsForLevel.stream()
+                .filter(s -> enrolledIds.contains(s.getId()))
+                .count();
+
+            if (completedViaEnrollment >= totalSessions) {
+                System.out.println("[UserController] areAllEnfantSessionsCompleted (enrollment): userId="
+                    + user.getId() + " niveau=" + niveau
+                    + " " + completedViaEnrollment + "/" + totalSessions + " ✅");
+                return true;
+            }
+
+            // ── Source 3 : blob de progression JSON (fallback) ────────────────
+            // Le blob stocke completedSessions = [0, 1, 2, ...] (indices de sessions complétées).
+            // Si le nombre d'indices >= totalSessions, toutes les sessions sont terminées.
+            try {
+                String json = notificationService.getProgressionState(user.getId(), niveau.name());
+                if (json != null && !json.equals("{}")) {
+                    com.fasterxml.jackson.databind.ObjectMapper mapper =
+                        new com.fasterxml.jackson.databind.ObjectMapper();
+                    @SuppressWarnings("unchecked")
+                    java.util.Map<String, Object> state = mapper.readValue(json, java.util.Map.class);
+                    Object rawList = state.get("completedSessions");
+                    if (rawList instanceof java.util.List) {
+                        int blobCount = ((java.util.List<?>) rawList).size();
+                        System.out.println("[UserController] areAllEnfantSessionsCompleted (blob): userId="
+                            + user.getId() + " niveau=" + niveau
+                            + " blobCount=" + blobCount + "/" + totalSessions);
+                        if (blobCount >= totalSessions) {
+                            System.out.println("[UserController] areAllEnfantSessionsCompleted (blob): ✅");
+                            return true;
+                        }
+                    }
+                }
+            } catch (Exception blobEx) {
+                System.err.println("[UserController] Blob progression read error: " + blobEx.getMessage());
+            }
+
+            System.out.println("[UserController] areAllEnfantSessionsCompleted: userId=" + user.getId()
+                + " niveau=" + niveau + " ❌ enrollment=" + completedViaEnrollment + "/" + totalSessions);
             return false;
+
         } catch (Exception e) {
-            System.err.println("[UserController] isFinalQuizCompleted error: " + e.getMessage());
-            return false;
+            System.err.println("[UserController] Session completion check error: " + e.getMessage());
+            return true; // Fallback permissif pour ne pas bloquer l'utilisateur en cas d'erreur
         }
     }
+
+    /** Checks via Score table if the final quiz of a given level was PASSED (score ≥ 70%) */
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

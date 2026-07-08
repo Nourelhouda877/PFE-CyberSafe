@@ -58,12 +58,13 @@ public class UserService {
                 .orElseThrow(() -> new RuntimeException("User not found"));
     }
 
-    /** Update only nom, prenom, email for the given user. */
+    /** Update nom, prenom, email and profession for the given user. */
     public User updateProfile(Long id, UpdateProfileRequest request) {
         User user = getUser(id);
         if (request.getNom() != null) user.setNom(request.getNom());
         if (request.getPrenom() != null) user.setPrenom(request.getPrenom());
         if (request.getEmail() != null) user.setEmail(request.getEmail());
+        if (request.getProfession() != null) user.setProfession(request.getProfession());
         return userRepository.save(user);
     }
 

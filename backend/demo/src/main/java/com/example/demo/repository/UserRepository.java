@@ -1,5 +1,6 @@
 package com.example.demo.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +20,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Boolean existsByEmail(String email);
     Optional<User> findByProviderAndProviderId(String provider, String providerId);
     List<User> findByProfilAndNiveau(String profil, String niveau);
+
+    @Query("SELECT u FROM User u WHERE u.profil = :profil AND u.actif = true AND u.role <> com.example.demo.enums.Role.ADMIN")
+    List<User> findActiveByProfil(@Param("profil") Profil profil);
 
     // Stats for admin dashboard
     long countByRole(Role role);
@@ -51,4 +55,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
            "WHERE u.niveau IS NOT NULL AND u.profil IS NOT NULL " +
            "GROUP BY u.profil, u.niveau ORDER BY u.profil, u.niveau")
     List<Object[]> countByProfilAndNiveau();
+    @Query("SELECT AVG(u.age) FROM User u WHERE u.profil = com.example.demo.enums.Profil.ENFANT")
+    Double findAvgAgeEnfants();
+
+    @Query("SELECT u FROM User u WHERE u.profession IS NOT NULL GROUP BY u.profession ORDER BY COUNT(u) DESC")
+    Collection<User> findTopProfessions();
 }

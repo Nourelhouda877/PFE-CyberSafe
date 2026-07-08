@@ -1,4 +1,3 @@
-
 package com.example.demo.chatbot.service;
 
 import java.util.Arrays;
@@ -21,92 +20,63 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PostConstruct;
 
 /**
- * ═══════════════════════════════════════════════════════════════════════════
- *  DomainClassifierService  —  Classification sémantique par embeddings
- * ═══════════════════════════════════════════════════════════════════════════
+ * Classifie les messages entrants : cybersécurité ou hors-sujet.
  *
- *  PRINCIPE NLP :
- *  Au démarrage, on encode un ensemble de phrases de référence cybersécurité
- *  en vecteurs (embeddings) via le même modèle nomic-embed-text-v1.5 utilisé
- *  par le RAG. Pour chaque message entrant, on calcule la similarité cosinus
- *  entre son embedding et les références. Si le score dépasse le seuil →
- *  le message appartient au domaine cyber.
- *
- *  AVANTAGE vs mots-clés :
- *  Le modèle d'embedding comprend NATIVEMENT le sens des mots :
- *    · "mdps"  ≈  "mot de passe"          (score ~0.91)
- *    · "hacké" ≈  "compte compromis"      (score ~0.88)
- *    · "2fa"   ≈  "double authentification"(score ~0.85)
- *    · fautes d'orthographe, argot, mix FR/EN → tous gérés
- *
- *  PIPELINE :
- *    1. Salutation pure          → accepté sans embedding  (O(1))
- *    2. Hors-sujet évident       → rejeté sans embedding   (O(1))
- *    3. Similarité cosinus NLP   → décision IA             (1 appel Groq)
- *    4. Fail-open si API down    → le LLM principal décide (graceful fallback)
- * ═══════════════════════════════════════════════════════════════════════════
+ * Pipeline :
+ *   1. Salutation pure          → accepté (O(1))
+ *   2. Hors-sujet évident       → rejeté  (O(1))
+ *   3. Similarité cosinus NLP   → HuggingFace all-MiniLM-L6-v2
+ *   4. Fail-open si API down    → le LLM principal décide
  */
 @Service
 public class DomainClassifierService {
 
     private static final Logger log = LoggerFactory.getLogger(DomainClassifierService.class);
 
-    // ── API Embeddings (même modèle que EmbeddingService / RAG) ──────────────
-    private static final String EMBED_URL   = "https://api.groq.com/openai/v1/embeddings";
-    private static final String EMBED_MODEL = "nomic-embed-text-v1.5";
+    // ── HuggingFace Inference API ─────────────────────────────────────────────
+    private static final String HF_URL =
+        "https://api-inference.huggingface.co/models/sentence-transformers/all-MiniLM-L6-v2/pipeline/feature-extraction";
 
-    /**
-     * Seuil de similarité cosinus pour considérer un message comme cyber.
-     * 0.50 = permissif (recommandé : couvre l'argot et les abréviations)
-     * 0.60 = strict    (moins de faux positifs, mais peut manquer des vrais positifs)
-     */
-    private static final double SIMILARITY_THRESHOLD = 0.50;
+    /** Seuil de similarité cosinus pour considérer un message comme cyber */
+    private static final double SIMILARITY_THRESHOLD = 0.35;
 
-    @Value("${groq.api.key:}")
-    private String groqApiKey;
+    @Value("${huggingface.api.key:}")
+    private String hfApiKey;
+
+    @Value("${chatbot.embedding.enabled:false}")
+    private boolean embeddingEnabled;
 
     private final RestTemplate restTemplate = new RestTemplate();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     // ── Phrases de référence cybersécurité ───────────────────────────────────
-    // Couvrent tous les sous-domaines : menaces, défense, crypto, réseau, etc.
-    // Le modèle d'embedding généralise → "mdps" sera proche de "mot de passe".
     private static final List<String> CYBER_REFERENCE_PHRASES = Arrays.asList(
-        // Authentification & mots de passe
-        "mot de passe sécurisé",
-        "authentification double facteur",
+        "mot de passe sécurisé authentification",
+        "authentification double facteur 2FA",
         "gestion des identifiants et des comptes",
-        "connexion sécurisée à un compte en ligne",
-        // Menaces & attaques
-        "virus et malware sur ordinateur",
-        "attaque phishing par email frauduleux",
-        "ransomware chiffrement des données",
-        "piratage de compte informatique",
-        "arnaque et escroquerie en ligne",
-        // Protection & défense
-        "protéger son ordinateur et ses données",
-        "sécuriser son réseau wifi",
-        "antivirus et pare-feu protection",
-        "mise à jour sécurité des logiciels",
-        // Réseau & infrastructure
-        "réseau informatique et protocoles",
-        "VPN et chiffrement des communications",
-        "firewall et filtrage du trafic réseau",
-        // Cryptographie
-        "chiffrement des données personnelles",
-        "certificat SSL et HTTPS",
-        "cryptographie et hachage",
-        // Vulnérabilités & pentest
-        "vulnérabilité et faille de sécurité",
-        "test d'intrusion et audit de sécurité",
-        "injection SQL et failles web",
-        "cybersécurité et sécurité informatique"
+        "virus malware ransomware cheval de troie",
+        "attaque phishing email frauduleux hameçonnage",
+        "piratage de compte informatique hacking",
+        "protéger ordinateur données personnelles",
+        "sécuriser réseau wifi pare-feu firewall",
+        "antivirus protection sécurité logiciel",
+        "réseau informatique protocoles TCP IP",
+        "VPN chiffrement communications tunnel",
+        "chiffrement données AES RSA cryptographie",
+        "certificat SSL TLS HTTPS sécurité web",
+        "vulnérabilité faille sécurité CVE patch",
+        "test intrusion pentest audit sécurité",
+        "injection SQL XSS failles web OWASP",
+        "cybersécurité sécurité informatique",
+        "ingénierie sociale manipulation humaine",
+        "sauvegarde données backup récupération",
+        "RGPD données personnelles confidentialité"
     );
 
-    // ── Embeddings des phrases de référence (calculés au démarrage) ──────────
+    // ── Embeddings précalculés au démarrage ──────────────────────────────────
     private float[][] referenceEmbeddings = null;
 
-    // ── Salutations pures → court-circuit avant embedding ────────────────────
+    // ── Salutations pures → court-circuit ────────────────────────────────────
     private static final List<String> PURE_GREETINGS = Arrays.asList(
         "bonjour", "bonsoir", "salut", "hello", "hi", "hey", "coucou",
         "bjr", "bsr", "slt", "bon jour", "bonne nuit", "bonne soirée",
@@ -114,28 +84,105 @@ public class DomainClassifierService {
         "merci", "thanks", "thank you"
     );
 
-    // ── Hors-sujet vraiment évident (phrases complètes) ──────────────────────
+    // ── Hors-sujet évident ───────────────────────────────────────────────────
     private static final List<String> HARD_OFF_TOPIC = Arrays.asList(
         "recette de cuisine", "météo demain", "résultat du match",
-        "score de foot", "paroles de chanson", "mon horoscope"
+        "score de foot", "paroles de chanson", "mon horoscope",
+        "film à regarder", "series netflix"
     );
 
-    // ──────────────────────────────────────────────────────────────────────────
-    //  INITIALISATION : calcul des embeddings de référence au démarrage
-    // ──────────────────────────────────────────────────────────────────────────
+    // ── Mots-clés cybersécurité (fallback sans embeddings) ───────────────────
+    private static final List<String> CYBER_KEYWORDS = Arrays.asList(
+        // Général
+        "cybersécurité", "cybersecurite", "sécurité informatique", "securite informatique",
+        "sécurité numérique", "securite numerique",
+        // Authentification & mots de passe
+        "mot de passe", "password", "authentification", "2fa", "mfa",
+        "double facteur", "identifiant", "connexion", "login", "compte",
+        // Malwares & attaques
+        "virus", "malware", "ransomware", "troyen", "cheval de troie", "spyware",
+        "adware", "keylogger", "botnet", "rootkit", "worm", "ver informatique",
+        "phishing", "hameçonnage", "hameconnage", "spear phishing", "vishing", "smishing",
+        "attaque", "hacking", "hacker", "piratage", "intrusion", "exploit",
+        "injection sql", "xss", "cross-site", "csrf", "buffer overflow",
+        "ddos", "déni de service", "deni de service", "brute force", "credential",
+        // Réseau & infrastructure
+        "pare-feu", "pare feu", "firewall", "vpn", "réseau", "reseau",
+        "wifi", "routeur", "proxy", "dns", "ip address", "adresse ip",
+        "port", "tcp", "udp", "protocole", "https", "ssl", "tls",
+        // Cryptographie & chiffrement
+        "chiffrement", "cryptographie", "cryptage", "aes", "rsa", "sha",
+        "certificat", "clé publique", "cle publique", "clé privée", "cle privee",
+        "signature numérique", "signature numerique", "hash", "hashage",
+        // Outils & pratiques
+        "antivirus", "pentest", "test d'intrusion", "audit", "scan",
+        "patch", "mise à jour", "mise a jour", "vulnérabilité", "vulnerabilite",
+        "cve", "cvss", "owasp", "nist", "iso 27001", "rgpd", "gdpr",
+        "sauvegarde", "backup", "chiffrer", "sécuriser", "securiser",
+        "pare-feu", "sandbox", "honeypot", "siem", "ids", "ips",
+        // Ingénierie sociale
+        "ingénierie sociale", "ingenierie sociale", "manipulation", "escroquerie",
+        "fraude", "usurpation", "arnaque", "faux email",
+        // Données & confidentialité
+        "données personnelles", "donnees personnelles", "fuite de données",
+        "fuite de donnees", "vol de données", "vol de donnees",
+        "confidentialité", "confidentialite", "vie privée", "vie privee",
+        "chiffrer", "protéger", "proteger",
+        // ── Sécurité enfants & usage d'Internet ──────────────────────────────
+        "internet", "en ligne", "online", "réseaux sociaux", "reseaux sociaux",
+        "inconnu", "inconnus", "stranger", "prédateur", "predateur",
+        "cyberharcèlement", "cyberharcelement", "harcèlement", "harcelement",
+        "cyberbullying", "bully",
+        "partager", "informations personnelles", "info personnelle",
+        "adresse", "numéro de téléphone", "numero de telephone",
+        "photo", "image", "selfie", "webcam", "caméra", "camera",
+        "jeux vidéo", "jeux video", "jeu en ligne", "gaming",
+        "messagerie", "message", "chat", "tchat", "discord", "whatsapp",
+        "tiktok", "instagram", "snapchat", "youtube", "twitch",
+        "lien suspect", "lien dangereux", "site dangereux", "site suspect",
+        "télécharger", "telecharger", "téléchargement", "download",
+        "application", "app", "logiciel",
+        "signaler", "bloquer", "block", "report",
+        "secret", "confidentiel", "privé", "prive",
+        "dangereux", "danger", "risque", "menace",
+        "protéger", "proteger", "protection", "sécurité", "securite",
+        "pirate", "pirater", "piraterait", "voler", "vol",
+        "escroc", "arnaqueur", "faux profil", "fausse identité", "fausse identite",
+        "usurpation d'identité", "usurpation identite",
+        "données", "donnees", "information", "informations",
+        "confiance", "méfiance", "mefiance", "prudence"
+    );
 
-    /**
-     * Pré-calcule les embeddings des phrases de référence une seule fois
-     * au démarrage de l'application. Coût : 23 appels API → ~2 secondes.
-     * Après ça, chaque classification = 1 seul appel API (embedding du message).
-     */
+    // ── Phrases de suivi conversationnel (réponses courtes dans un contexte cyber) ─
+    private static final List<String> CONVERSATIONAL_FOLLOWUP = Arrays.asList(
+        "non", "oui", "ouais", "nope", "ok", "okay", "d'accord", "daccord",
+        "je comprends pas", "je comprends pas", "j'ai pas compris", "jai pas compris",
+        "pas compris", "je ne comprends pas", "comprends pas",
+        "c'est quoi", "cest quoi", "c'est quoi exactement", "kesako",
+        "pourquoi", "comment", "encore", "re", "et alors", "et donc",
+        "quoi", "hein", "explique", "explique moi", "dis moi", "dis-moi",
+        "c'est grave", "cest grave", "c'est dangereux", "cest dangereux",
+        "et si", "que faire", "quoi faire", "aide moi", "j'ai besoin d'aide",
+        "merci mais", "je vois pas", "je vois pas le rapport",
+        "ça veut dire quoi", "ca veut dire quoi", "ça signifie quoi"
+    );
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // INITIALISATION AU DÉMARRAGE
+    // ─────────────────────────────────────────────────────────────────────────
+
     @PostConstruct
     public void initReferenceEmbeddings() {
-        if (groqApiKey == null || groqApiKey.isBlank()) {
-            log.warn("[Classifier] Groq API key absente — classification sémantique désactivée (fail-open).");
+        if (!embeddingEnabled) {
+            log.info("[Classifier] Embeddings désactivés — fallback mots-clés actif (chatbot.embedding.enabled=false)");
             return;
         }
-        log.info("[Classifier] Initialisation des embeddings de référence ({} phrases)...",
+        if (hfApiKey == null || hfApiKey.isBlank()) {
+            log.warn("[Classifier] HuggingFace API key absente — classification sémantique désactivée");
+            return;
+        }
+
+        log.info("[Classifier] Initialisation des embeddings de référence ({} phrases) via HuggingFace...",
                  CYBER_REFERENCE_PHRASES.size());
 
         referenceEmbeddings = new float[CYBER_REFERENCE_PHRASES.size()][];
@@ -143,104 +190,99 @@ public class DomainClassifierService {
         for (int i = 0; i < CYBER_REFERENCE_PHRASES.size(); i++) {
             referenceEmbeddings[i] = computeEmbedding(CYBER_REFERENCE_PHRASES.get(i));
             if (referenceEmbeddings[i] != null) success++;
+            // Pause pour respecter le rate limit HuggingFace gratuit
+            try { Thread.sleep(100); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
-        log.info("[Classifier] Embeddings initialisés : {}/{} phrases encodées.",
-                 success, CYBER_REFERENCE_PHRASES.size());
+        log.info("[Classifier] Embeddings initialisés : {}/{} phrases encodées.", success, CYBER_REFERENCE_PHRASES.size());
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    //  RÉSULTAT PUBLIC
-    // ──────────────────────────────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────────
+    // RÉSULTAT PUBLIC
+    // ─────────────────────────────────────────────────────────────────────────
 
     public static class ClassificationResult {
         public final boolean isCyberSecurity;
-        public final String  reason;      // "greeting" | "hard_off_topic" | "semantic" | "failopen"
-        public final double  confidence;  // similarité cosinus max [0.0 – 1.0]
+        public final String  reason;
+        public final double  confidence;
 
         public ClassificationResult(boolean isCyberSecurity, String reason, double confidence) {
             this.isCyberSecurity = isCyberSecurity;
             this.reason          = reason;
             this.confidence      = confidence;
         }
-
-        @Override
-        public String toString() {
-            return String.format("ClassificationResult{cyber=%b, reason='%s', confidence=%.3f}",
-                                 isCyberSecurity, reason, confidence);
-        }
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    //  POINT D'ENTRÉE PRINCIPAL
-    // ──────────────────────────────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────────
+    // POINT D'ENTRÉE PRINCIPAL
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public ClassificationResult classify(String message) {
+        return classify(message, null);
+    }
 
     /**
-     * Classifie le message par similarité sémantique avec les références cyber.
-     *
-     * Exemples de comportement :
-     *   "mdps"                          → cyber  (0.91) — sémantique proche de "mot de passe"
-     *   "comment proteger mon mdps"     → cyber  (0.88) — sémantique proche de plusieurs refs
-     *   "mon compte a été hacké"        → cyber  (0.85)
-     *   "c quoi le 2fa"                 → cyber  (0.83)
-     *   "securité wifi"                 → cyber  (0.87)
-     *   "recette de gâteau au chocolat" → hors-sujet (0.21)
-     *   "résultat PSG-OM"               → hors-sujet (0.18)
+     * Classifie un message en tenant compte de l'historique conversationnel.
+     * @param message    Le message courant de l'utilisateur
+     * @param lastBotMsg Le dernier message du bot (peut être null)
      */
-    public ClassificationResult classify(String message) {
+    public ClassificationResult classify(String message, String lastBotMsg) {
         if (message == null || message.isBlank()) {
             return new ClassificationResult(false, "empty", 1.0);
         }
 
         String lower = message.toLowerCase().trim();
 
-        // ── Niveau 1 : Salutation pure ────────────────────────────────────────
+        // Niveau 1 : Salutation pure
         if (isPureGreeting(lower)) {
-            log.debug("[Classifier] Salutation détectée : '{}'", lower);
             return new ClassificationResult(true, "greeting", 1.0);
         }
 
-        // ── Niveau 2 : Hors-sujet évident ─────────────────────────────────────
+        // Niveau 2 : Suivi conversationnel court
+        // "non", "j'ai pas compris", "pourquoi", etc. après une réponse du bot → on laisse passer
+        if (isConversationalFollowup(lower)) {
+            log.debug("[Classifier] Suivi conversationnel accepté : '{}'", lower);
+            return new ClassificationResult(true, "conversational_followup", 0.85);
+        }
+
+        // Niveau 3 : Hors-sujet évident
         if (isHardOffTopic(lower)) {
-            log.debug("[Classifier] Hors-sujet évident : '{}'", lower);
             return new ClassificationResult(false, "hard_off_topic", 0.98);
         }
 
-        // ── Niveau 3 : Classification sémantique par embeddings ───────────────
-        if (referenceEmbeddings != null && groqApiKey != null && !groqApiKey.isBlank()) {
+        // Niveau 4 : Classification sémantique par embeddings HuggingFace
+        if (embeddingEnabled && referenceEmbeddings != null && hfApiKey != null && !hfApiKey.isBlank()) {
             return classifyBySemantic(message);
         }
 
-        // ── Niveau 4 : Fail-open (embeddings non initialisés ou API absente) ──
-        log.warn("[Classifier] Embeddings non disponibles — fail-open pour : '{}'", message);
-        return new ClassificationResult(true, "failopen", 0.5);
+        // Niveau 5 : Fallback par mots-clés (embeddings désactivés)
+        if (containsCyberKeyword(lower)) {
+            log.debug("[Classifier] Keyword-match cyber pour : '{}'", message.length() > 60 ? message.substring(0, 60) + "…" : message);
+            return new ClassificationResult(true, "keyword", 0.8);
+        }
+
+        // Niveau 6 : Hors-sujet par défaut
+        log.debug("[Classifier] Hors-sujet (aucun mot-clé cyber) pour : '{}'", message.length() > 60 ? message.substring(0, 60) + "…" : message);
+        return new ClassificationResult(false, "no_keyword", 0.7);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    //  CLASSIFICATION SÉMANTIQUE PAR EMBEDDINGS
-    // ──────────────────────────────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────────
+    // CLASSIFICATION SÉMANTIQUE
+    // ─────────────────────────────────────────────────────────────────────────
 
-    /**
-     * Encode le message en vecteur et calcule sa similarité cosinus
-     * avec chaque phrase de référence. La similarité maximale détermine
-     * si le message appartient au domaine cyber.
-     */
     private ClassificationResult classifyBySemantic(String message) {
-        // Encoder le message entrant
         float[] messageEmbedding = computeEmbedding(message);
 
         if (messageEmbedding == null) {
-            // API d'embedding indisponible → fail-open
-            log.warn("[Classifier] Embedding du message échoué — fail-open.");
+            log.warn("[Classifier] Embedding du message échoué — fail-open");
             return new ClassificationResult(true, "embedding_error_failopen", 0.5);
         }
 
-        // Calculer la similarité cosinus avec chaque référence
-        double maxSimilarity  = 0.0;
-        int    bestRefIndex   = -1;
+        double maxSimilarity = 0.0;
+        int    bestRefIndex  = -1;
 
         for (int i = 0; i < referenceEmbeddings.length; i++) {
             if (referenceEmbeddings[i] == null) continue;
-            double sim = cosineSimilarity(messageEmbedding, referenceEmbeddings[i]);
+            double sim = EmbeddingService.cosineSimilarity(messageEmbedding, referenceEmbeddings[i]);
             if (sim > maxSimilarity) {
                 maxSimilarity = sim;
                 bestRefIndex  = i;
@@ -248,46 +290,46 @@ public class DomainClassifierService {
         }
 
         boolean isCyber = maxSimilarity >= SIMILARITY_THRESHOLD;
-
-        log.info("[Classifier] Sémantique | cyber={} | score={:.3f} | ref='{}' | msg='{}'",
-                 isCyber,
-                 maxSimilarity,
+        log.info("[Classifier] cyber={} score={} ref='{}' msg='{}'",
+                 isCyber, String.format("%.3f", maxSimilarity),
                  bestRefIndex >= 0 ? CYBER_REFERENCE_PHRASES.get(bestRefIndex) : "none",
                  message.length() > 60 ? message.substring(0, 60) + "…" : message);
 
         return new ClassificationResult(isCyber, "semantic", maxSimilarity);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    //  APPEL API EMBEDDING  (même logique que EmbeddingService)
-    // ──────────────────────────────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────────
+    // APPEL API HUGGINGFACE
+    // ─────────────────────────────────────────────────────────────────────────
 
-    /**
-     * Calcule l'embedding d'un texte via l'API Groq (nomic-embed-text-v1.5).
-     * Retourne null en cas d'erreur (l'appelant gère le fallback).
-     */
     private float[] computeEmbedding(String text) {
         try {
             ObjectNode body = objectMapper.createObjectNode();
-            body.put("model", EMBED_MODEL);
-            body.put("input", text);
+            com.fasterxml.jackson.databind.node.ArrayNode inputs = objectMapper.createArrayNode();
+            inputs.add(text);
+            body.set("inputs", inputs);
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setBearerAuth(groqApiKey);
+            headers.set("Accept", "application/json");
+            headers.setBearerAuth(hfApiKey);
 
             HttpEntity<String> entity = new HttpEntity<>(
                 objectMapper.writeValueAsString(body), headers
             );
 
             ResponseEntity<String> resp =
-                restTemplate.postForEntity(EMBED_URL, entity, String.class);
+                restTemplate.postForEntity(HF_URL, entity, String.class);
 
-            JsonNode root    = objectMapper.readTree(resp.getBody());
-            JsonNode embNode = root.at("/data/0/embedding");
+            JsonNode root = objectMapper.readTree(resp.getBody());
 
-            if (embNode.isMissingNode()) {
-                log.error("[Classifier] Réponse embedding inattendue : {}", resp.getBody());
+            JsonNode embNode;
+            if (root.isArray() && root.get(0).isArray()) {
+                embNode = root.get(0);
+            } else if (root.isArray()) {
+                embNode = root;
+            } else {
+                log.error("[Classifier] Réponse HF inattendue : {}", resp.getBody());
                 return null;
             }
 
@@ -298,48 +340,23 @@ public class DomainClassifierService {
             return emb;
 
         } catch (Exception e) {
-            log.warn("[Classifier] Erreur calcul embedding : {}", e.getMessage());
+            log.warn("[Classifier] Erreur HuggingFace : {}", e.getMessage());
             return null;
         }
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    //  MATHÉMATIQUES VECTORIELLES
-    // ──────────────────────────────────────────────────────────────────────────
-
-    /**
-     * Similarité cosinus entre deux vecteurs.
-     * Retourne une valeur dans [-1, 1] ; en pratique [0, 1] pour des embeddings.
-     * 1.0 = vecteurs identiques, 0.0 = orthogonaux (sans rapport sémantique).
-     */
-    private static double cosineSimilarity(float[] a, float[] b) {
-        if (a == null || b == null || a.length != b.length) return 0.0;
-        double dot   = 0.0;
-        double normA = 0.0;
-        double normB = 0.0;
-        for (int i = 0; i < a.length; i++) {
-            dot   += (double) a[i] * b[i];
-            normA += (double) a[i] * a[i];
-            normB += (double) b[i] * b[i];
-        }
-        if (normA == 0.0 || normB == 0.0) return 0.0;
-        return dot / (Math.sqrt(normA) * Math.sqrt(normB));
-    }
-
-    // ──────────────────────────────────────────────────────────────────────────
-    //  HELPERS
-    // ──────────────────────────────────────────────────────────────────────────
+    // ─────────────────────────────────────────────────────────────────────────
+    // HELPERS
+    // ─────────────────────────────────────────────────────────────────────────
 
     private boolean isPureGreeting(String lower) {
         if (lower.length() > 50) return false;
-        String clean = lower.replaceAll("[!?.,;:]", "").trim();
+        String clean  = lower.replaceAll("[!?.,;:]", "").trim();
         String[] words = clean.split("\\s+");
-        // Vrai salutation si ≤ 5 mots et que les mots principaux sont des salutations
         if (words.length > 5) return false;
         for (String word : words) {
             boolean isGreetingWord = PURE_GREETINGS.stream()
                 .anyMatch(g -> word.equals(g) || word.startsWith(g));
-            // Tolérer un mot non-salutation si c'est "cyberbot" ou un prénom court
             if (!isGreetingWord && word.length() > 10) return false;
         }
         return Arrays.stream(words).anyMatch(
@@ -347,8 +364,46 @@ public class DomainClassifierService {
         );
     }
 
+    private boolean containsCyberKeyword(String lower) {
+        return CYBER_KEYWORDS.stream().anyMatch(lower::contains);
+    }
+
     private boolean isHardOffTopic(String lower) {
         return HARD_OFF_TOPIC.stream().anyMatch(lower::contains);
+    }
+
+    /**
+     * Détecte les messages de suivi conversationnel courts.
+     * Ex : "non", "j'ai pas compris", "pourquoi", "explique moi"
+     * Ces messages doivent être traités par le LLM avec le contexte de l'historique.
+     */
+    private boolean isConversationalFollowup(String lower) {
+        String clean = lower.replaceAll("[!?.,;:]", "").trim();
+        String[] words = clean.split("\\s+");
+
+        // Mots d'acquiescement / négation / confirmation courts (≤ 8 mots)
+        if (words.length <= 8 && !isHardOffTopic(lower)) {
+            // Correspondance directe dans la liste
+            if (CONVERSATIONAL_FOLLOWUP.stream().anyMatch(f -> clean.equals(f) || clean.contains(f))) {
+                return true;
+            }
+            // Message d'un seul mot court → probablement une réponse
+            if (words.length == 1 && words[0].length() <= 6) {
+                return true;
+            }
+            // Patterns de confirmation/incompréhension fréquents
+            if (clean.matches(".*(compris|comprends|clair|ok|oki|okay|pigé|pige|vu|good|bien|super|parfait|merci|thanks).*")) {
+                return true;
+            }
+            if (clean.matches(".*(pas compris|comprends pas|compris pas|comprend pas|capte pas|clair pas|explique|repete|repeter|encore|redit|redire).*")) {
+                return true;
+            }
+            if (clean.matches("^(oui|non|ouais|nope|si|nan|yes|no|yep|nah)(\\s+.*)?$")) {
+                return true;
+            }
+        }
+        // Phrases de suivi plus longues mais reconnues explicitement
+        return CONVERSATIONAL_FOLLOWUP.stream().anyMatch(f -> f.length() > 4 && clean.contains(f));
     }
 }
 

@@ -63,6 +63,9 @@ export function getUserFromToken() {
     role: payload.role,
     profil: payload.profil,
     niveau: payload.niveau,
+    prenom: payload.prenom ?? null,
+    nom: payload.nom ?? null,
+    age: payload.age ?? null,
   };
 }
 

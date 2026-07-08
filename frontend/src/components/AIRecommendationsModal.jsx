@@ -38,6 +38,72 @@
 
 import { useState } from 'react';
 
+// ── Formatage des tags bruts du backend ─────────────────────────────────────
+// Transforme "social_engineering" → "Social Eng."
+// Transforme "authentification"   → "Auth"
+// Transforme "web_security"       → "Web Security"
+const TAG_LABELS = {
+  social_engineering:  'Social Eng.',
+  authentification:    'Auth',
+  auth:                'Auth',
+  web_security:        'Web Security',
+  websecurity:         'Web Security',
+  malware:             'Malware',
+  virus:               'Virus',
+  ransomware:          'Ransomware',
+  phishing:            'Phishing',
+  email:               'Email',
+  password:            'Mot de passe',
+  réseau:              'Réseau',
+  reseau:              'Réseau',
+  firewall:            'Firewall',
+  vpn:                 'VPN',
+  wifi:                'Wi-Fi',
+  cryptographie:       'Crypto',
+  chiffrement:         'Chiffrement',
+  rgpd:                'RGPD',
+  rgpd_pro:            'RGPD Pro',
+  confidentialité:     'Confidentialité',
+  vie_privee:          'Vie Privée',
+  vie_privée:          'Vie Privée',
+  sauvegarde:          'Sauvegarde',
+  vulnérabilité:       'Vulnérabilité',
+  vulnerabilite:       'Vulnérabilité',
+  cloud:               'Cloud',
+  endpoint:            'Endpoint',
+  iot:                 'IoT',
+  fondamentaux:        'Fondamentaux',
+  cia:                 'CIA',
+  navigation:          'Navigation',
+  forensics:           'Forensics',
+  soc:                 'SOC',
+  réglementation:      'Réglementation',
+  reglementation:      'Réglementation',
+  pentest:             'Pentest',
+  offsec:              'OffSec',
+  appsec:              'AppSec',
+  ia:                  'IA',
+  respect:             'Respect',
+  iam:                 'IAM',
+  injection:           'Injection',
+  menaces:             'Menaces',
+};
+
+/**
+ * Formate un tag brut du backend en libellé lisible.
+ * Ex: "social_engineering" → "Social Eng."
+ *     "web_security"       → "Web Security"
+ */
+function formatTag(tag) {
+  if (!tag) return '';
+  const lower = tag.toLowerCase().trim();
+  if (TAG_LABELS[lower]) return TAG_LABELS[lower];
+  // Fallback : remplace underscores, met en title case
+  return lower
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
 const ANIMATION_CSS = `
   @keyframes aiModalIn {
     from { opacity:0; transform:translateY(30px) scale(0.96); }
@@ -58,6 +124,10 @@ const ANIMATION_CSS = `
   @keyframes aiShimmer {
     0%   { background-position:-200% center; }
     100% { background-position:200% center; }
+  }
+  @keyframes aiImageLoad {
+    from { opacity:0; transform:scale(0.97); }
+    to   { opacity:1; transform:scale(1); }
   }
 `;
 
@@ -92,6 +162,65 @@ const THEMES = {
     titleFont: "'Inter', system-ui, sans-serif",
   }
 };
+
+// ── Composant image visuelle avec fallback ─────────────────────────
+function VisualImage({ src, alt, title, style = {} }) {
+  const [loaded, setLoaded] = useState(false);
+  const [error,  setError]  = useState(false);
+
+  if (error) {
+    // Placeholder si l'image PNG n'existe pas encore
+    return (
+      <div style={{
+        width: '100%', minHeight: 180,
+        display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center',
+        background: 'rgba(99,102,241,0.06)',
+        borderRadius: 12,
+        border: '2px dashed rgba(99,102,241,0.25)',
+        color: '#94a3b8',
+        fontSize: '0.82rem',
+        gap: 8,
+        ...style,
+      }}>
+        <span style={{ fontSize: '2rem' }}>🖼️</span>
+        <span style={{ fontStyle: 'italic', textAlign: 'center', padding: '0 16px' }}>
+          {title}
+          <br />
+          <span style={{ fontSize: '0.7rem', opacity: 0.7 }}>Image disponible prochainement</span>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ position: 'relative', width: '100%' }}>
+      {!loaded && (
+        <div style={{
+          width: '100%', minHeight: 180,
+          background: 'rgba(99,102,241,0.06)',
+          borderRadius: 12,
+          animation: 'aiShimmer 1.5s ease infinite',
+          backgroundImage: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.08) 50%, transparent 100%)',
+          backgroundSize: '200% 100%',
+        }} />
+      )}
+      <img
+        src={src}
+        alt={alt || title}
+        onLoad={() => setLoaded(true)}
+        onError={() => setError(true)}
+        style={{
+          width: '100%',
+          borderRadius: 12,
+          display: loaded ? 'block' : 'none',
+          animation: 'aiImageLoad 0.4s ease',
+          ...style,
+        }}
+      />
+    </div>
+  );
+}
 
 // ── Composant principal ───────────────────────────────────────────
 export default function AIRecommendationsModal({
@@ -153,6 +282,7 @@ export default function AIRecommendationsModal({
       display: 'flex', gap: 4,
       padding: '20px 32px 0',
       borderBottom: `1px solid ${t.border}`,
+      overflowX: 'auto',
     },
     tab: (active) => ({
       padding: '10px 18px',
@@ -168,6 +298,7 @@ export default function AIRecommendationsModal({
       fontFamily: t.font,
       borderBottom: active ? `2px solid ${t.accent}` : '2px solid transparent',
       transition: 'all 0.2s',
+      whiteSpace: 'nowrap',
     }),
     content: {
       padding: '24px 32px 32px',
@@ -218,6 +349,25 @@ export default function AIRecommendationsModal({
       cursor: 'pointer',
       transition: 'all 0.2s',
       animation: 'aiPulse 2.5s ease-in-out infinite',
+    }),
+    // ── Styles spécifiques aux visuels ──────────────────────────
+    visualCard: (i) => ({
+      background: t.card,
+      borderRadius: 18,
+      padding: '16px',
+      border: `1px solid ${t.border}`,
+      marginBottom: 16,
+      animation: `aiSlideUp 0.35s ease ${0.09 * i}s both`,
+    }),
+    visualBadge: (type) => ({
+      display: 'inline-flex', alignItems: 'center', gap: 5,
+      padding: '3px 10px', borderRadius: 99,
+      background: type === 'mindmap'
+        ? (isKid ? '#ede9fe' : 'rgba(99,102,241,0.15)')
+        : (isKid ? '#fce7f3' : 'rgba(139,92,246,0.15)'),
+      color: type === 'mindmap' ? t.accent : t.accent2,
+      border: `1px solid ${type === 'mindmap' ? t.accent : t.accent2}40`,
+      fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em',
     }),
   };
 
@@ -286,12 +436,22 @@ export default function AIRecommendationsModal({
     </>
   );
 
-  const { corrections = [], improvements = [], resources = [], weakPoints = [], resourcesExplanation = '' } = recommendations;
+  const {
+    corrections = [],
+    improvements = [],
+    resources = [],
+    weakPoints = [],
+    resourcesExplanation = '',
+    visuals = [],                   // [NOUVEAU]
+    visualsExplanation = '',        // [NOUVEAU]
+  } = recommendations;
+
   const tabs = [
-    { id: 'analyse',       label: isKid ? '📊 Mon Bilan'       : '📊 Analyse',      show: true },
-    { id: 'corrections',   label: isKid ? '💡 Mes Erreurs'     : '💡 Corrections',  show: corrections.length > 0 },
-    { id: 'conseils',      label: isKid ? '🚀 Mes Conseils'    : '🎯 Conseils',     show: improvements.length > 0 },
-    { id: 'ressources',    label: isKid ? '📚 Pour Apprendre'  : '📚 Ressources',   show: resources.length > 0 },
+    { id: 'analyse',     label: isKid ? '📊 Mon Bilan'       : '📊 Analyse',        show: true },
+    { id: 'corrections', label: isKid ? '💡 Mes Erreurs'     : '💡 Corrections',    show: corrections.length > 0 },
+    { id: 'conseils',    label: isKid ? '🚀 Mes Conseils'    : '🎯 Conseils',       show: improvements.length > 0 },
+    { id: 'visuels',     label: isKid ? '🖼️ Mes Images'     : '🗺️ Visuels',       show: visuals.length > 0 },  // [NOUVEAU]
+    { id: 'ressources',  label: isKid ? '📚 Pour Apprendre'  : '📚 Ressources',     show: resources.length > 0 },
   ].filter(t => t.show);
 
   const scorePercent = recommendations.scorePercent ?? 0;
@@ -343,6 +503,11 @@ export default function AIRecommendationsModal({
                   {recommendations.generatedByLLM && (
                     <span style={s.badge(t.badgeTip)}>✨ Générées par IA</span>
                   )}
+                  {visuals.length > 0 && (
+                    <span style={s.badge({ bg: isKid ? '#fce7f3' : 'rgba(139,92,246,0.12)', color: t.accent2, border: `${t.accent2}40` })}>
+                      🖼️ {visuals.length} visuel{visuals.length > 1 ? 's' : ''}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -387,7 +552,7 @@ export default function AIRecommendationsModal({
                           border: `1.5px solid ${t.badgeErr.border}`,
                           color: t.badgeErr.color,
                           fontSize: '0.8rem', fontWeight: 700,
-                        }}>⚠️ {pt}</span>
+                        }}>⚠️ {formatTag(pt)}</span>
                       ))}
                     </div>
                   </div>
@@ -399,6 +564,40 @@ export default function AIRecommendationsModal({
                     <p style={{ fontSize: isKid ? '1rem' : '0.92rem', color: t.text, lineHeight: 1.7, margin: 0, fontWeight: 600 }}>
                       {recommendations.encouragement}
                     </p>
+                  </div>
+                )}
+
+                {/* Aperçu visuels dans l'analyse [NOUVEAU] */}
+                {visuals.length > 0 && (
+                  <div style={{ ...s.card, borderLeft: `4px solid ${t.accent2}` }}>
+                    <div style={s.sectionLabel}>
+                      {isKid ? '🖼️ Des images pour t\'aider' : '🗺️ Supports visuels disponibles'}
+                    </div>
+                    <p style={{ fontSize: '0.85rem', color: t.muted, margin: '0 0 12px' }}>
+                      {isKid
+                        ? `${visuals.length} image${visuals.length > 1 ? 's' : ''} sélectionnée${visuals.length > 1 ? 's' : ''} pour tes compétences à améliorer.`
+                        : `${visuals.length} support${visuals.length > 1 ? 's' : ''} visuel${visuals.length > 1 ? 's' : ''} adapté${visuals.length > 1 ? 's' : ''} à vos lacunes identifiées.`
+                      }
+                    </p>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {visuals.map((v, i) => (
+                        <span key={i} style={s.visualBadge(v.type)}>
+                          {v.type === 'mindmap' ? '🗺️ Mind Map' : '🖼️ Infographie'} — {formatTag(v.tag)}
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('visuels')}
+                      style={{
+                        marginTop: 12, padding: '8px 18px', borderRadius: 10,
+                        background: `linear-gradient(135deg,${t.accent},${t.accent2})`,
+                        border: 'none', color: '#fff',
+                        fontFamily: t.font, fontSize: '0.82rem', fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {isKid ? '👉 Voir mes images' : '→ Accéder aux visuels'}
+                    </button>
                   </div>
                 )}
               </div>
@@ -469,6 +668,121 @@ export default function AIRecommendationsModal({
                     ))}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* ──── Onglet Visuels [NOUVEAU] ──── */}
+            {activeTab === 'visuels' && (
+              <div>
+                {/* Explication */}
+                {visualsExplanation && (
+                  <div style={{ ...s.card, borderLeft: `4px solid ${t.accent2}` }}>
+                    <div style={s.sectionLabel}>
+                      {isKid ? '💬 Pourquoi ces images ?' : '💬 À propos de ces visuels'}
+                    </div>
+                    <p style={{ fontSize: '0.9rem', color: t.text, lineHeight: 1.7, margin: 0 }}>
+                      {visualsExplanation}
+                    </p>
+                  </div>
+                )}
+
+                {/* Section infographies */}
+                {visuals.filter(v => v.type === 'image').length > 0 && (
+                  <div style={{ marginBottom: 24 }}>
+                    {/* N'afficher le titre "Infographies" que s'il y a aussi des mindmaps */}
+                    {visuals.filter(v => v.type === 'mindmap').length > 0 && (
+                      <div style={s.sectionLabel}>
+                        {isKid ? '🖼️ Infographies' : '🖼️ Infographies explicatives'}
+                      </div>
+                    )}
+                    {visuals.filter(v => v.type === 'image').map((v, i) => (
+                      <div key={i} style={s.visualCard(i)}>
+                        {/* En-tête de la carte */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                          <span style={{ fontSize: '1.5rem' }}>{v.emoji}</span>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontWeight: 700, color: t.text, fontSize: '0.92rem' }}>{v.title}</div>
+                            {v.description && (
+                              <div style={{ fontSize: '0.75rem', color: t.muted, marginTop: 2 }}>{v.description}</div>
+                            )}
+                          </div>
+                          <span style={s.visualBadge('image')}>🖼️ Infographie</span>
+                        </div>
+
+                        {/* Image avec fallback */}
+                        <VisualImage
+                          src={v.src}
+                          alt={v.alt || v.title}
+                          title={v.title}
+                        />
+
+                        {/* Tag compétence */}
+                        <div style={{ marginTop: 10 }}>
+                          <span style={{
+                            padding: '2px 10px', borderRadius: 99,
+                            background: t.badgeTip.bg,
+                            color: t.badgeTip.color,
+                            border: `1px solid ${t.badgeTip.border}`,
+                            fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase',
+                          }}>
+                            🏷️ {formatTag(v.tag)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Section mind maps (pros uniquement) */}
+                {visuals.filter(v => v.type === 'mindmap').length > 0 && (
+                  <div>
+                    <div style={s.sectionLabel}>🗺️ Cartes mentales</div>
+                    {visuals.filter(v => v.type === 'mindmap').map((v, i) => (
+                      <div key={i} style={s.visualCard(visuals.filter(x => x.type === 'image').length + i)}>
+                        {/* En-tête */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                          <span style={{ fontSize: '1.5rem' }}>{v.emoji}</span>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontWeight: 700, color: t.text, fontSize: '0.92rem' }}>{v.title}</div>
+                            {v.description && (
+                              <div style={{ fontSize: '0.75rem', color: t.muted, marginTop: 2 }}>{v.description}</div>
+                            )}
+                          </div>
+                          <span style={s.visualBadge('mindmap')}>🗺️ Mind Map</span>
+                        </div>
+
+                        {/* Image mind map */}
+                        <VisualImage
+                          src={v.src}
+                          alt={v.alt || v.title}
+                          title={v.title}
+                        />
+
+                        <div style={{ marginTop: 10 }}>
+                          <span style={{
+                            padding: '2px 10px', borderRadius: 99,
+                            background: t.badgeTip.bg,
+                            color: t.badgeTip.color,
+                            border: `1px solid ${t.badgeTip.border}`,
+                            fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase',
+                          }}>
+                            🏷️ {formatTag(v.tag)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Message si aucun visuel */}
+                {visuals.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: '32px 0', color: t.muted }}>
+                    {isKid
+                      ? 'Pas d\'images disponibles pour le moment. 😊'
+                      : 'Aucun support visuel disponible pour ces compétences.'
+                    }
+                  </div>
+                )}
               </div>
             )}
 

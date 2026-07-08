@@ -6,6 +6,7 @@ import java.util.Set;
 
 import com.example.demo.enums.Niveau;
 import com.example.demo.enums.Profil;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -49,14 +50,18 @@ public class Session {
     private Integer xp;          // experience points
 
     // Relation 1:N avec Cours
+    @JsonIgnore
     @OneToMany(mappedBy = "session")
     private List<Cours> coursList;
 
     // Relation 1:N avec Quiz
+    @JsonIgnore
     @OneToMany(mappedBy = "session")
     private List<Quiz> quizs;
 
     // Relation N:M avec User (les utilisateurs qui suivent cette session)
+    
+    @JsonIgnore
     @ManyToMany
     @JoinTable(
         name = "user_sessions",

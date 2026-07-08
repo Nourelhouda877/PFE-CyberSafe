@@ -1,11 +1,16 @@
-// src/components/CyberBot/CyberBot.jsx
-// Version améliorée avec indicateur RAG et entrée vocale optimisée
-// Remplace le CyberBot.jsx existant — toutes les fonctionnalités existantes sont conservées
+/// src/components/CyberBot/CyberBot.jsx
+// Version avec :
+//   ✅ Saisie vocale (Speech-to-Text) robuste — fonctionne en HTTPS (ngrok)
+//   ✅ TTS (Text-to-Speech) — lecture vocale des réponses
+//   ✅ Détection proactive de la permission microphone
+//   ✅ Guide d'activation microphone si refusé
+//   ✅ Indicateur RAG actif
+//   ✅ Historique BDD chargé au montage
 
 import React, {
   useState, useRef, useEffect, useCallback, useReducer,
 } from 'react';
-import { sendChatMessage } from '../../services/ChatbotService';
+import { sendChatMessage, fetchChatHistory } from '../../services/ChatbotService';
 
 /* ─────────────── Constants ─────────────── */
 const WELCOME_MSG = {
@@ -19,11 +24,12 @@ const WELCOME_MSG = {
 /* ─────────────── Reducer ─────────────── */
 function chatReducer(state, action) {
   switch (action.type) {
-    case 'ADD_MSG':    return { ...state, messages: [...state.messages, action.msg] };
-    case 'SET_LOADING':return { ...state, loading: action.value };
-    case 'SET_OPEN':   return { ...state, open: action.value };
-    case 'CLEAR':      return { ...state, messages: [WELCOME_MSG] };
-    default:           return state;
+    case 'ADD_MSG':       return { ...state, messages: [...state.messages, action.msg] };
+    case 'SET_LOADING':   return { ...state, loading: action.value };
+    case 'SET_OPEN':      return { ...state, open: action.value };
+    case 'CLEAR':         return { ...state, messages: [WELCOME_MSG] };
+    case 'LOAD_HISTORY':  return { ...state, messages: action.messages };
+    default:              return state;
   }
 }
 
@@ -40,15 +46,20 @@ function renderMarkdown(text) {
     .replace(/\n/g, '<br/>');
 }
 
-/* ─────────────── useVoice hook ─────────────── */
+/* ─────────────── useVoice hook — MediaRecorder + Groq Whisper ─────────────── */
+// Fonctionne en HTTP pur (localhost) — pas besoin de HTTPS ni de Web Speech API
 function useVoice({ onTranscript, onEnd, onSend }) {
-  const [listening,    setListening]    = useState(false);
-  const [speaking,     setSpeaking]     = useState(false);
-  const [voiceSupport, setVoiceSupport] = useState(false);
-  const [voiceError,   setVoiceError]   = useState(null);
-  const recognitionRef   = useRef(null);
+  const [listening,     setListening]     = useState(false);
+  const [speaking,      setSpeaking]      = useState(false);
+  const [voiceSupport,  setVoiceSupport]  = useState(false);
+  const [voiceError,    setVoiceError]    = useState(null);
+  const [micPermission, setMicPermission] = useState('unknown');
 
-  // ✅ Refs mises à jour SYNCHRONIQUEMENT à chaque render (pas via useEffect)
+  const mediaRecorderRef = useRef(null);
+  const chunksRef        = useRef([]);
+  const listeningRef     = useRef(false);
+  const streamRef        = useRef(null);
+
   const onTranscriptRef = useRef(onTranscript);
   const onSendRef       = useRef(onSend);
   const onEndRef        = useRef(onEnd);
@@ -56,60 +67,118 @@ function useVoice({ onTranscript, onEnd, onSend }) {
   onSendRef.current       = onSend;
   onEndRef.current        = onEnd;
 
+  const showError = useCallback((msg, duration = 5000) => {
+    setVoiceError(msg);
+    setTimeout(() => setVoiceError(null), duration);
+  }, []);
+
+  // Vérifier support MediaRecorder
   useEffect(() => {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return;
-    setVoiceSupport(true);
-    const rec = new SR();
-    rec.lang           = 'fr-FR';
-    rec.continuous     = false;
-    rec.interimResults = false;
+    if (navigator.mediaDevices && window.MediaRecorder) {
+      setVoiceSupport(true);
+    }
+    if (navigator.permissions) {
+      navigator.permissions.query({ name: 'microphone' })
+        .then(r => { setMicPermission(r.state); r.onchange = () => setMicPermission(r.state); })
+        .catch(() => {});
+    }
+  }, []);
 
-    rec.onresult = (e) => {
-      const transcript = e.results[0][0].transcript;
-      console.log('[CyberBot Voice] transcript:', transcript);
-      // 1. Mettre dans l'input
-      onTranscriptRef.current?.(transcript);
-      // 2. Envoyer directement avec le texte (pas de setTimeout)
-      onSendRef.current?.(transcript);
-    };
-
-    rec.onend   = () => { setListening(false); onEndRef.current?.(); };
-    rec.onerror = (e) => {
-      console.error('[CyberBot Voice] error:', e.error);
-      setListening(false);
-      // Afficher un message d'erreur lisible selon le type
-      if (e.error === 'network') {
-        setVoiceError('🌐 Erreur réseau — la reconnaissance vocale nécessite HTTPS.');
-        console.warn('[CyberBot Voice] Erreur réseau — vérifiez votre connexion internet et que le site est en HTTPS.');
-      } else if (e.error === 'not-allowed') {
-        setVoiceError('🎤 Microphone refusé — autorisez-le dans les paramètres du navigateur.');
-        console.warn('[CyberBot Voice] Microphone refusé — autorisez le microphone dans les paramètres du navigateur.');
-      } else if (e.error === 'no-speech') {
-        setVoiceError('🔇 Aucun son détecté — réessayez.');
-        console.warn('[CyberBot Voice] Aucun son détecté — réessayez.');
-      } else {
-        setVoiceError(`Erreur vocale : ${e.error}`);
+  // Envoyer l'audio au backend pour transcription Groq Whisper
+  const transcribeAudio = useCallback(async (blob) => {
+    try {
+      const formData = new FormData();
+      formData.append('audio', blob, 'audio.webm');
+      const token = localStorage.getItem('accessToken');
+      const res = await fetch(
+        `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8686'}/api/chatbot/transcribe`,
+        {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: formData,
+        }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const text = data.text?.trim();
+      if (!text) {
+        showError('🔇 Aucun son détecté — réessayez en parlant plus clairement.');
+        return;
       }
-      // Effacer l'erreur après 4 secondes
-      setTimeout(() => setVoiceError(null), 4000);
-    };
-    recognitionRef.current = rec;
+      console.log('[CyberBot Whisper] Transcription :', text);
+      onTranscriptRef.current?.(text);
+      onSendRef.current?.(text);
+    } catch (err) {
+      console.error('[CyberBot Whisper] Erreur :', err);
+      showError('🎤 Erreur de transcription — réessayez.', 5000);
+    }
+  }, [showError]);
 
-    return () => { rec.abort(); };
+  const stopStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+    }
   }, []);
 
-  const startListening = useCallback(() => {
-    if (!recognitionRef.current || listening) return;
-    try { recognitionRef.current.start(); setListening(true); }
-    catch(e) { console.warn('[CyberBot Voice] start error:', e); }
-  }, [listening]);
+  // Démarrer l'enregistrement
+  const startListening = useCallback(async () => {
+    if (listeningRef.current) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      setMicPermission('granted');
+      chunksRef.current = [];
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      recorder.onstop = async () => {
+        listeningRef.current = false;
+        setListening(false);
+        stopStream();
+        onEndRef.current?.();
+        const blob = new Blob(chunksRef.current, { type: mimeType || 'audio/webm' });
+        if (blob.size < 1000) {
+          showError('🔇 Enregistrement trop court — parlez plus longtemps.');
+          return;
+        }
+        await transcribeAudio(blob);
+      };
+      recorder.start();
+      listeningRef.current = true;
+      setListening(true);
+    } catch (err) {
+      setMicPermission('denied');
+      showError('🎤 Microphone refusé — autorisez-le dans les paramètres du navigateur.', 8000);
+    }
+  }, [showError, stopStream, transcribeAudio]);
 
+  // Arrêter l'enregistrement
   const stopListening = useCallback(() => {
-    try { recognitionRef.current?.stop(); } catch(e) {}
-    setListening(false);
+    if (mediaRecorderRef.current && listeningRef.current) {
+      mediaRecorderRef.current.stop();
+    }
   }, []);
 
+  const requestMicPermission = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(t => t.stop());
+      setMicPermission('granted');
+      return true;
+    } catch {
+      setMicPermission('denied');
+      showError('🎤 Microphone refusé.', 6000);
+      return false;
+    }
+  }, [showError]);
+
+  // Text-to-Speech (inchangé)
   const speak = useCallback((text) => {
     if (!window.speechSynthesis) return;
     window.speechSynthesis.cancel();
@@ -119,6 +188,7 @@ function useVoice({ onTranscript, onEnd, onSend }) {
     utt.rate    = 0.95;
     utt.onstart = () => setSpeaking(true);
     utt.onend   = () => setSpeaking(false);
+    utt.onerror = () => setSpeaking(false);
     window.speechSynthesis.speak(utt);
   }, []);
 
@@ -127,7 +197,10 @@ function useVoice({ onTranscript, onEnd, onSend }) {
     setSpeaking(false);
   }, []);
 
-  return { listening, speaking, voiceSupport, voiceError, startListening, stopListening, speak, stopSpeaking };
+  return {
+    listening, speaking, voiceSupport, voiceError, micPermission,
+    startListening, stopListening, speak, stopSpeaking, requestMicPermission,
+  };
 }
 
 /* ─────────────── Badge RAG ─────────────── */
@@ -151,21 +224,56 @@ function RagBadge({ score }) {
   );
 }
 
+/* ─────────────── MicPermissionBanner ─────────────── */
+function MicPermissionBanner({ onRequest }) {
+  return (
+    <div style={{
+      margin: '0 0 10px 0',
+      padding: '8px 12px',
+      background: 'rgba(6,182,212,0.08)',
+      border: '1px solid rgba(6,182,212,0.25)',
+      borderRadius: '10px',
+      fontSize: '12px',
+      color: '#94a3b8',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+    }}>
+      <span style={{ fontSize: '16px' }}>🎤</span>
+      <span style={{ flex: 1 }}>Autorisez le microphone pour la saisie vocale</span>
+      <button
+        onClick={onRequest}
+        style={{
+          background: 'rgba(6,182,212,0.2)',
+          border: '1px solid rgba(6,182,212,0.4)',
+          borderRadius: '6px',
+          color: '#06b6d4',
+          padding: '3px 10px',
+          fontSize: '11px',
+          cursor: 'pointer',
+        }}
+      >
+        Autoriser
+      </button>
+    </div>
+  );
+}
+
 /* ─────────────── Main Component ─────────────── */
 export default function CyberBot({ className = '' }) {
   const [state, dispatch] = useReducer(chatReducer, initialState);
   const [input, setInput] = useState('');
+  const [showMicBanner, setShowMicBanner] = useState(false);
   const messagesEndRef = useRef(null);
   const inputRef       = useRef(null);
 
-  // ✅ Refs pour éviter le stale closure dans sendMessage
+  // Refs anti-stale closure
   const inputRef2    = useRef('');
   const loadingRef   = useRef(false);
   const stateRef     = useRef(state);
   const speakRef     = useRef(null);
   const sendMsgRef   = useRef(null);
 
-  // Mise à jour des refs à chaque render
   inputRef2.current  = input;
   loadingRef.current = state.loading;
   stateRef.current   = state;
@@ -175,21 +283,44 @@ export default function CyberBot({ className = '' }) {
       .filter((m) => m.id !== 'welcome')
       .map((m) => ({ role: m.role, content: m.content }));
 
-  const { listening, speaking, voiceSupport, voiceError, startListening, stopListening, speak, stopSpeaking } =
-    useVoice({
-      onTranscript: (text) => setInput(text),
-      onEnd:        () => inputRef.current?.focus(),
-      onSend:       (txt) => sendMsgRef.current?.(txt),
-    });
+  const {
+    listening, speaking, voiceSupport, voiceError, micPermission,
+    startListening, stopListening, speak, stopSpeaking, requestMicPermission,
+  } = useVoice({
+    onTranscript: (text) => setInput(text),
+    onEnd:        () => inputRef.current?.focus(),
+    onSend:       (txt) => sendMsgRef.current?.(txt),
+  });
 
-  // Sync speakRef after useVoice
   speakRef.current = speak;
+
+  // Afficher la bannière micro si permission inconnue et vocale supportée
+  useEffect(() => {
+    if (voiceSupport && micPermission === 'prompt' && state.open) {
+      setShowMicBanner(true);
+    } else {
+      setShowMicBanner(false);
+    }
+  }, [voiceSupport, micPermission, state.open]);
+
+  // ── Charger l'historique au montage ───────────────────────────
+  useEffect(() => {
+    fetchChatHistory().then((history) => {
+      if (!history || history.length === 0) return;
+      const loaded = [WELCOME_MSG];
+      history.forEach((entry) => {
+        loaded.push({ id: `h-user-${entry.id}`, role: 'user',      content: entry.userMessage, ts: new Date(entry.timestamp), ragUsed: false });
+        loaded.push({ id: `h-bot-${entry.id}`,  role: 'assistant', content: entry.botResponse,  ts: new Date(entry.timestamp), ragUsed: false });
+      });
+      dispatch({ type: 'LOAD_HISTORY', messages: loaded });
+    });
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [state.messages, state.loading]);
 
-  // ✅ useCallback sans dépendances sur les états — utilise les refs
+  // ── Envoi du message ──────────────────────────────────────────
   const sendMessage = useCallback(async (text) => {
     const msg = (text != null && text !== '' ? text : inputRef2.current).trim();
     if (!msg || loadingRef.current) return;
@@ -214,19 +345,30 @@ export default function CyberBot({ className = '' }) {
     dispatch({ type: 'SET_LOADING', value: false });
 
     if (res.reply && !res.offTopic) speakRef.current?.(res.reply);
-  }, []); // ✅ pas de dépendances — refs toujours à jour
+  }, []);
 
-  // Keep sendMsgRef in sync
   sendMsgRef.current = sendMessage;
 
   const handleKey = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   };
 
-  const toggleOpen = () => dispatch({ type: 'SET_OPEN', value: !state.open });
+  const toggleOpen = () => {
+    if (!state.open) window.dispatchEvent(new CustomEvent('cyberbot:open'));
+    dispatch({ type: 'SET_OPEN', value: !state.open });
+  };
 
   const formatTime = (date) =>
     new Date(date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+  // ── Bouton micro : click = toggle écoute ──────────────────────
+  const handleMicClick = useCallback(async () => {
+    if (listening) {
+      stopListening();
+    } else {
+      await startListening();
+    }
+  }, [listening, startListening, stopListening]);
 
   const SUGGESTIONS = [
     "C'est quoi le phishing ?",
@@ -271,7 +413,12 @@ export default function CyberBot({ className = '' }) {
               </div>
               <div>
                 <div style={styles.headerTitle}>CyberBot</div>
-                <div style={styles.headerSub}>Assistant Cybersécurité • RAG actif</div>
+                <div style={styles.headerSub}>
+                  Assistant Cybersécurité • RAG actif
+                  {voiceSupport && (
+                    <span style={{ marginLeft: '6px', color: '#34d399' }}>• 🎤 Vocal actif</span>
+                  )}
+                </div>
               </div>
             </div>
             <div style={styles.headerActions}>
@@ -318,7 +465,6 @@ export default function CyberBot({ className = '' }) {
                   ) : (
                     m.content
                   )}
-                  {/* Badge RAG */}
                   {m.role === 'assistant' && m.ragUsed && (
                     <RagBadge score={m.ragScore} />
                   )}
@@ -342,7 +488,18 @@ export default function CyberBot({ className = '' }) {
 
           {/* Input area */}
           <div style={styles.inputArea}>
-            {/* Quick suggestions au premier message */}
+
+            {/* Bannière permission microphone */}
+            {showMicBanner && (
+              <MicPermissionBanner
+                onRequest={async () => {
+                  await requestMicPermission();
+                  setShowMicBanner(false);
+                }}
+              />
+            )}
+
+            {/* Quick suggestions */}
             {state.messages.length === 1 && (
               <div style={styles.suggestions}>
                 {SUGGESTIONS.map((s) => (
@@ -365,31 +522,49 @@ export default function CyberBot({ className = '' }) {
                 disabled={state.loading}
               />
 
-              {/* Voice button */}
+              {/* Bouton micro — visible si vocal supporté */}
               {voiceSupport && (
                 <button
                   className="cyberbot-action-btn"
-                  onMouseDown={startListening}
-                  onMouseUp={stopListening}
-                  onTouchStart={startListening}
-                  onTouchEnd={stopListening}
-                  style={listening ? { background: '#ef4444', border: '1px solid #ef4444', color: '#fff', animation: 'listeningPulse 1s infinite' } : {}}
-                  title={listening ? 'Relâchez pour envoyer' : 'Maintenir pour parler'}
+                  onClick={handleMicClick}
+                  style={
+                    listening
+                      ? { background: '#ef4444', border: '1px solid #ef4444', color: '#fff', animation: 'listeningPulse 1s infinite' }
+                      : micPermission === 'denied'
+                        ? { background: 'rgba(251,113,133,0.15)', border: '1px solid rgba(251,113,133,0.4)', color: '#fda4af' }
+                        : {}
+                  }
+                  title={
+                    listening           ? 'Cliquez pour arrêter l\'écoute' :
+                    micPermission === 'denied' ? 'Microphone refusé — autorisez-le dans les paramètres' :
+                                          'Cliquez pour parler'
+                  }
                   disabled={state.loading}
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill={listening ? '#fff' : 'currentColor'}>
-                    <path d="M12 1a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0V5a4 4 0 0 1 4-4z"/>
-                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" fill="none"
-                      stroke={listening ? '#fff' : 'currentColor'} strokeWidth="2" strokeLinecap="round"/>
-                    <line x1="12" y1="19" x2="12" y2="23"
-                      stroke={listening ? '#fff' : 'currentColor'} strokeWidth="2" strokeLinecap="round"/>
-                    <line x1="8" y1="23" x2="16" y2="23"
-                      stroke={listening ? '#fff' : 'currentColor'} strokeWidth="2" strokeLinecap="round"/>
-                  </svg>
+                  {micPermission === 'denied' ? (
+                    /* Icône barré si refusé */
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      <line x1="1" y1="1" x2="23" y2="23"/>
+                      <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
+                      <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/>
+                      <line x1="12" y1="19" x2="12" y2="23"/>
+                      <line x1="8" y1="23" x2="16" y2="23"/>
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill={listening ? '#fff' : 'currentColor'}>
+                      <path d="M12 1a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0V5a4 4 0 0 1 4-4z"/>
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2" fill="none"
+                        stroke={listening ? '#fff' : 'currentColor'} strokeWidth="2" strokeLinecap="round"/>
+                      <line x1="12" y1="19" x2="12" y2="23"
+                        stroke={listening ? '#fff' : 'currentColor'} strokeWidth="2" strokeLinecap="round"/>
+                      <line x1="8" y1="23" x2="16" y2="23"
+                        stroke={listening ? '#fff' : 'currentColor'} strokeWidth="2" strokeLinecap="round"/>
+                    </svg>
+                  )}
                 </button>
               )}
 
-              {/* Send button */}
+              {/* Bouton envoyer */}
               <button
                 className="cyberbot-send-btn"
                 onClick={() => sendMessage()}
@@ -404,12 +579,15 @@ export default function CyberBot({ className = '' }) {
               </button>
             </div>
 
+            {/* Barre d'écoute */}
             {listening && (
               <div style={styles.listeningBar}>
                 <span style={styles.listeningDot}/>
-                Écoute en cours… relâchez pour envoyer
+                Écoute en cours… cliquez à nouveau sur le micro pour envoyer
               </div>
             )}
+
+            {/* Erreur vocale */}
             {voiceError && !listening && (
               <div style={styles.voiceErrorBar}>
                 {voiceError}
@@ -458,9 +636,14 @@ export default function CyberBot({ className = '' }) {
           cursor: pointer;
           display: flex; align-items: center; justify-content: center;
           flex-shrink: 0;
-          transition: all 0.15s;
+          transition: all 0.2s;
         }
-        .cyberbot-action-btn:disabled { cursor: not-allowed; opacity: 0.5; }
+        .cyberbot-action-btn:hover:not(:disabled) {
+          background: rgba(6,182,212,0.15);
+          color: #06b6d4;
+          border-color: rgba(6,182,212,0.4);
+        }
+        .cyberbot-action-btn:disabled { cursor: not-allowed; }
         .cyberbot-send-btn {
           all: unset;
           box-sizing: border-box;
@@ -488,207 +671,117 @@ const BORDER = 'rgba(6,182,212,0.18)';
 
 const styles = {
   fab: {
-    position: 'fixed',
-    bottom: '28px',
-    right: '28px',
-    width: '56px',
-    height: '56px',
-    borderRadius: '50%',
+    position: 'fixed', bottom: '28px', right: '28px',
+    width: '56px', height: '56px', borderRadius: '50%',
     background: `linear-gradient(135deg, ${CYAN}, #0891b2)`,
-    border: 'none',
-    color: '#fff',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
+    border: 'none', color: '#fff', cursor: 'pointer',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
     boxShadow: `0 4px 24px rgba(6,182,212,0.45)`,
-    zIndex: 9999,
-    transition: 'transform 0.2s, box-shadow 0.2s',
+    zIndex: 9999, transition: 'transform 0.2s, box-shadow 0.2s',
   },
   fabPulse: {
-    position: 'absolute',
-    top: '-2px', right: '-2px',
-    width: '14px', height: '14px',
-    borderRadius: '50%',
-    background: '#22d3ee',
-    animation: 'cyberPulse 2s infinite',
+    position: 'absolute', top: '-2px', right: '-2px',
+    width: '14px', height: '14px', borderRadius: '50%',
+    background: '#22d3ee', animation: 'cyberPulse 2s infinite',
   },
   panel: {
-    position: 'fixed',
-    bottom: '96px',
-    right: '28px',
-    width: '385px',
-    maxWidth: 'calc(100vw - 40px)',
-    height: '590px',
-    maxHeight: 'calc(100vh - 120px)',
-    display: 'flex',
-    flexDirection: 'column',
-    background: DARK,
-    border: `1px solid ${BORDER}`,
-    borderRadius: '20px',
-    overflow: 'hidden',
+    position: 'fixed', bottom: '96px', right: '28px',
+    width: '385px', maxWidth: 'calc(100vw - 40px)',
+    height: '590px', maxHeight: 'calc(100vh - 120px)',
+    display: 'flex', flexDirection: 'column',
+    background: DARK, border: `1px solid ${BORDER}`,
+    borderRadius: '20px', overflow: 'hidden',
     boxShadow: `0 24px 64px rgba(0,0,0,0.5), 0 0 0 1px ${BORDER}`,
-    zIndex: 9998,
-    animation: 'panelSlide 0.25s ease-out',
+    zIndex: 9998, animation: 'panelSlide 0.25s ease-out',
     fontFamily: "'Segoe UI', system-ui, sans-serif",
   },
   header: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
     padding: '14px 16px',
     background: `linear-gradient(135deg, ${DARK2}, ${DARK})`,
-    borderBottom: `1px solid ${BORDER}`,
-    flexShrink: 0,
+    borderBottom: `1px solid ${BORDER}`, flexShrink: 0,
   },
-  headerLeft: { display: 'flex', alignItems: 'center', gap: '10px' },
+  headerLeft:    { display: 'flex', alignItems: 'center', gap: '10px' },
   avatar: {
-    width: '36px', height: '36px',
-    borderRadius: '10px',
+    width: '36px', height: '36px', borderRadius: '10px',
     background: `linear-gradient(135deg, ${CYAN}22, ${CYAN}44)`,
     border: `1px solid ${CYAN}44`,
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     color: CYAN,
   },
-  headerTitle: { fontSize: '14px', fontWeight: 700, color: '#f1f5f9', letterSpacing: '0.02em' },
-  headerSub:   { fontSize: '11px', color: `${CYAN}cc`, marginTop: '1px' },
+  headerTitle:   { fontSize: '14px', fontWeight: 700, color: '#f1f5f9', letterSpacing: '0.02em' },
+  headerSub:     { fontSize: '11px', color: `${CYAN}cc`, marginTop: '1px' },
   headerActions: { display: 'flex', gap: '4px' },
   iconBtn: {
-    background: 'transparent',
-    border: 'none',
-    color: '#94a3b8',
-    cursor: 'pointer',
-    padding: '6px',
-    borderRadius: '8px',
+    background: 'transparent', border: 'none', color: '#94a3b8',
+    cursor: 'pointer', padding: '6px', borderRadius: '8px',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     transition: 'background 0.15s, color 0.15s',
   },
   messages: {
-    flex: 1,
-    overflowY: 'auto',
-    padding: '16px',
-    display: 'flex',
-    flexDirection: 'column',
-    scrollbarWidth: 'thin',
-    scrollbarColor: `${DARK3} transparent`,
+    flex: 1, overflowY: 'auto', padding: '16px',
+    display: 'flex', flexDirection: 'column',
+    scrollbarWidth: 'thin', scrollbarColor: `${DARK3} transparent`,
   },
   botBubble: {
-    maxWidth: '88%',
-    background: DARK2,
-    border: `1px solid ${BORDER}`,
-    color: '#e2e8f0',
-    borderRadius: '4px 16px 16px 16px',
-    padding: '10px 14px',
-    fontSize: '13.5px',
-    lineHeight: '1.55',
+    maxWidth: '88%', background: DARK2, border: `1px solid ${BORDER}`,
+    color: '#e2e8f0', borderRadius: '4px 16px 16px 16px',
+    padding: '10px 14px', fontSize: '13.5px', lineHeight: '1.55',
   },
   userBubble: {
     maxWidth: '80%',
     background: `linear-gradient(135deg, ${CYAN}cc, #0891b2cc)`,
-    color: '#fff',
-    borderRadius: '16px 4px 16px 16px',
-    padding: '10px 14px',
-    fontSize: '13.5px',
-    lineHeight: '1.55',
+    color: '#fff', borderRadius: '16px 4px 16px 16px',
+    padding: '10px 14px', fontSize: '13.5px', lineHeight: '1.55',
   },
   offTopicBubble: {
-    maxWidth: '88%',
-    background: 'rgba(251,113,133,0.12)',
-    border: '1px solid rgba(251,113,133,0.3)',
-    color: '#fda4af',
+    maxWidth: '88%', background: 'rgba(251,113,133,0.12)',
+    border: '1px solid rgba(251,113,133,0.3)', color: '#fda4af',
     borderRadius: '4px 16px 16px 16px',
-    padding: '10px 14px',
-    fontSize: '13.5px',
-    lineHeight: '1.55',
+    padding: '10px 14px', fontSize: '13.5px', lineHeight: '1.55',
   },
   timestamp: { fontSize: '10px', color: '#475569', marginTop: '3px', padding: '0 2px' },
   inputArea: {
-    borderTop: `1px solid ${BORDER}`,
-    background: DARK2,
-    padding: '12px',
-    flexShrink: 0,
+    borderTop: `1px solid ${BORDER}`, background: DARK2,
+    padding: '12px', flexShrink: 0,
   },
-  suggestions: { display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' },
+  httpWarningBar: {
+    marginBottom: '8px', padding: '6px 10px',
+    background: 'rgba(251,191,36,0.07)',
+    border: '1px solid rgba(251,191,36,0.2)',
+    borderRadius: '8px', fontSize: '11px', color: '#fbbf24',
+  },
+  suggestions:    { display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' },
   suggestionChip: {
-    background: `${CYAN}14`,
-    border: `1px solid ${CYAN}33`,
-    color: CYAN,
-    borderRadius: '20px',
-    padding: '5px 12px',
-    fontSize: '11.5px',
-    cursor: 'pointer',
-    transition: 'background 0.15s',
+    background: `${CYAN}14`, border: `1px solid ${CYAN}33`,
+    color: CYAN, borderRadius: '20px', padding: '5px 12px',
+    fontSize: '11.5px', cursor: 'pointer', transition: 'background 0.15s',
     whiteSpace: 'nowrap',
   },
   inputRow: { display: 'flex', gap: '8px', alignItems: 'flex-end' },
   textarea: {
-    flex: 1,
-    background: DARK3,
-    border: `1px solid ${BORDER}`,
-    borderRadius: '12px',
-    color: '#f1f5f9',
-    padding: '10px 14px',
-    fontSize: '13.5px',
-    resize: 'none',
-    outline: 'none',
-    fontFamily: 'inherit',
-    lineHeight: '1.45',
-    maxHeight: '90px',
-    overflowY: 'auto',
-    scrollbarWidth: 'thin',
-  },
-  actionBtn: {
-    width: '40px', height: '40px',
-    borderRadius: '10px',
-    border: `1px solid ${BORDER}`,
-    background: DARK3,
-    color: '#94a3b8',
-    cursor: 'pointer',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    flexShrink: 0,
-    transition: 'all 0.15s',
-  },
-  actionBtnActive: {
-    background: '#ef4444',
-    border: '1px solid #ef4444',
-    color: '#fff',
-    animation: 'listeningPulse 1s infinite',
-  },
-  sendBtn: {
-    background: `linear-gradient(135deg, ${CYAN}, #0891b2)`,
-    border: 'none',
-    color: '#fff',
+    flex: 1, background: DARK3, border: `1px solid ${BORDER}`,
+    borderRadius: '12px', color: '#f1f5f9',
+    padding: '10px 14px', fontSize: '13.5px', resize: 'none',
+    outline: 'none', fontFamily: 'inherit', lineHeight: '1.45',
+    maxHeight: '90px', overflowY: 'auto', scrollbarWidth: 'thin',
   },
   listeningBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-    marginTop: '8px',
-    fontSize: '11.5px',
-    color: '#ef4444',
-    padding: '6px 10px',
-    background: 'rgba(239,68,68,0.08)',
-    borderRadius: '8px',
-    border: '1px solid rgba(239,68,68,0.2)',
+    display: 'flex', alignItems: 'center', gap: '6px',
+    marginTop: '8px', fontSize: '11.5px', color: '#ef4444',
+    padding: '6px 10px', background: 'rgba(239,68,68,0.08)',
+    borderRadius: '8px', border: '1px solid rgba(239,68,68,0.2)',
   },
   listeningDot: {
-    width: '7px', height: '7px',
-    borderRadius: '50%',
-    background: '#ef4444',
-    display: 'inline-block',
+    width: '7px', height: '7px', borderRadius: '50%',
+    background: '#ef4444', display: 'inline-block',
     animation: 'listeningPulse 1s infinite',
   },
   voiceErrorBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-    marginTop: '8px',
-    fontSize: '11.5px',
-    color: '#fbbf24',
-    padding: '6px 10px',
-    background: 'rgba(251,191,36,0.08)',
-    borderRadius: '8px',
-    border: '1px solid rgba(251,191,36,0.25)',
+    display: 'flex', alignItems: 'center', gap: '6px',
+    marginTop: '8px', fontSize: '11.5px', color: '#fbbf24',
+    padding: '6px 10px', background: 'rgba(251,191,36,0.08)',
+    borderRadius: '8px', border: '1px solid rgba(251,191,36,0.25)',
   },
 };
 

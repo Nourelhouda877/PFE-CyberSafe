@@ -10,12 +10,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.demo.payload.ApiResponse;
 import com.example.demo.payload.ForgotPasswordRequest;
+import com.example.demo.payload.JwtAuthResponse;
 import com.example.demo.payload.LoginRequest;
 import com.example.demo.payload.RegisterRequest;
 import com.example.demo.payload.ResetPasswordRequest;
 import com.example.demo.payload.VerifyResetCodeRequest;
 import com.example.demo.service.AuthService;
 import com.example.demo.service.PasswordResetService;
+import com.example.demo.service.RecaptchaService;
 
 @RestController
 @RequestMapping("/auth")
@@ -27,26 +29,56 @@ public class AuthController {
     @Autowired
     private PasswordResetService passwordResetService;
 
+    // ── reCAPTCHA ─────────────────────────────────────────────────────────────
+    @Autowired
+    private RecaptchaService recaptchaService;
+    // ─────────────────────────────────────────────────────────────────────────
+
+    // ─── LOGIN UTILISATEUR (ENFANT / PROFESSIONNEL) ───────────────────────────
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest request) {
-        // Les exceptions sont gérées par GlobalExceptionHandler
         return ResponseEntity.ok(authService.login(request));
     }
 
+    // ─── LOGIN ADMIN (vérifie role=ADMIN côté backend) ────────────────────────
+    @PostMapping("/admin/login")
+    public ResponseEntity<?> adminLogin(@RequestBody LoginRequest request) {
+        JwtAuthResponse response = authService.login(request);
+
+        if (!"ADMIN".equals(response.getUserRole())) {
+            return ResponseEntity.status(403)
+                    .body(new ApiResponse(false, "Accès refusé : vous n'êtes pas administrateur."));
+        }
+
+        return ResponseEntity.ok(response);
+    }
+
+    // ─── REGISTER (avec vérification reCAPTCHA) ───────────────────────────────
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
-        // Les exceptions RuntimeException sont gérées par GlobalExceptionHandler
+
+        // ── 1. Vérifier le token reCAPTCHA avant tout ─────────────────────────
+        boolean captchaOk = recaptchaService.verify(request.getRecaptchaToken());
+        if (!captchaOk) {
+            return ResponseEntity.badRequest()
+                .body(new ApiResponse(false,
+                    "Vérification anti-robot échouée. Veuillez cocher la case reCAPTCHA."));
+        }
+        // ─────────────────────────────────────────────────────────────────────
+
         return ResponseEntity.ok(authService.register(request));
     }
 
+    // ─── MOT DE PASSE OUBLIÉ ──────────────────────────────────────────────────
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
         try {
             passwordResetService.createToken(request.getEmail());
         } catch (RuntimeException e) {
-            // Do not reveal whether the email exists — always return 200
+            // Ne pas révéler si l'email existe — toujours retourner 200
         }
-        return ResponseEntity.ok(new ApiResponse(true, "Si cet email existe, un code de vérification a été envoyé"));
+        return ResponseEntity.ok(new ApiResponse(true,
+            "Si cet email existe, un code de vérification a été envoyé"));
     }
 
     @PostMapping("/verify-reset-code")

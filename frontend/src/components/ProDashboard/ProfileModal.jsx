@@ -1,19 +1,38 @@
 // src/components/ProDashboard/ProfileModal.jsx
-// Modal de profil utilisateur — affichage et modification des infos
-
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Ic } from './shared';
 import { updateUserProfile } from '../../services/LevelService';
+import api from '../../api/axios';
 
 export default function ProfileModal({ user, userId, onSave, onClose }) {
   const [form, setForm] = useState({
+    prenom: user.prenom || '',
     nom: user.nom || '',
     email: user.email || '',
     profession: user.profession || '',
+    age: user.age || '',
   });
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+
+  // Charger les données fraîches depuis l'API à l'ouverture
+  useEffect(() => {
+    api.get('/api/users/me')
+      .then(res => {
+        const d = res.data;
+        setForm({
+          prenom: d.prenom || user.prenom || '',
+          nom: d.nom || user.nom || '',
+          email: d.email || user.email || '',
+          profession: d.profession || user.profession || '',
+          age: d.age !== undefined && d.age !== null ? d.age : (user.age || ''),
+        });
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
@@ -26,14 +45,14 @@ export default function ProfileModal({ user, userId, onSave, onClose }) {
     setError(null);
     try {
       const updated = await updateUserProfile(userId, {
+        prenom: form.prenom.trim(),
         nom: form.nom.trim(),
         email: form.email.trim(),
         profession: form.profession.trim(),
+        age: form.age !== '' ? parseInt(form.age, 10) : null,
       });
       setSuccess(true);
-      setTimeout(() => {
-        onSave(updated || form);
-      }, 900);
+      setTimeout(() => { onSave(updated || form); }, 900);
     } catch (err) {
       setError(err?.response?.data?.message || 'Erreur lors de la sauvegarde. Réessayez.');
     } finally {
@@ -41,9 +60,11 @@ export default function ProfileModal({ user, userId, onSave, onClose }) {
     }
   };
 
-  const initials = form.nom
-    ? form.nom.slice(0, 2).toUpperCase()
-    : form.email?.slice(0, 2).toUpperCase() || 'SC';
+  const initials = form.prenom
+    ? form.prenom.slice(0, 1).toUpperCase() + (form.nom ? form.nom.slice(0, 1).toUpperCase() : '')
+    : form.nom
+      ? form.nom.slice(0, 2).toUpperCase()
+      : form.email?.slice(0, 2).toUpperCase() || 'SC';
 
   return (
     <div className="modal-bg" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -65,10 +86,7 @@ export default function ProfileModal({ user, userId, onSave, onClose }) {
               <div style={{ fontSize: 11, color: 'var(--text3)' }}>Modifier vos informations</div>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--surface3)', color: 'var(--text3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          >
+          <button onClick={onClose} style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--surface3)', color: 'var(--text3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {Ic.xmark()}
           </button>
         </div>
@@ -84,75 +102,69 @@ export default function ProfileModal({ user, userId, onSave, onClose }) {
             {initials}
           </div>
           <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)', marginBottom: 2 }}>
-            {form.nom || 'Professionnel'}
+            {[form.prenom, form.nom].filter(Boolean).join(' ') || 'Professionnel'}
           </div>
           <div style={{ fontSize: 12, color: 'var(--text3)' }}>{form.email}</div>
         </div>
 
         {/* Form */}
         <div style={{ padding: '20px 28px' }}>
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text3)', fontSize: 13 }}>
+              Chargement des données…
+            </div>
+          ) : (
+            <>
+              {/* Prénom + Nom côte à côte */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+                <div>
+                  <label className="inp-label">Prénom</label>
+                  <input className="inp" value={form.prenom} onChange={e => set('prenom', e.target.value)} placeholder="Votre prénom" />
+                </div>
+                <div>
+                  <label className="inp-label">Nom *</label>
+                  <input className="inp" value={form.nom} onChange={e => set('nom', e.target.value)} placeholder="Votre nom" />
+                </div>
+              </div>
 
-          <div style={{ marginBottom: 12 }}>
-            <label className="inp-label">Nom *</label>
-            <input
-              className="inp"
-              value={form.nom}
-              onChange={e => set('nom', e.target.value)}
-              placeholder="Votre nom"
-            />
-          </div>
+              <div style={{ marginBottom: 12 }}>
+                <label className="inp-label">Email *</label>
+                <input className="inp" type="email" value={form.email} onChange={e => set('email', e.target.value)} placeholder="votre@email.com" />
+              </div>
 
-          <div style={{ marginBottom: 12 }}>
-            <label className="inp-label">Email *</label>
-            <input
-              className="inp"
-              type="email"
-              value={form.email}
-              onChange={e => set('email', e.target.value)}
-              placeholder="votre@email.com"
-            />
-          </div>
+              <div style={{ marginBottom: 12 }}>
+                <label className="inp-label">Profession</label>
+                <input className="inp" value={form.profession} onChange={e => set('profession', e.target.value)} placeholder="Ex: Développeur, Analyste SOC..." />
+              </div>
 
-          <div style={{ marginBottom: 12 }}>
-            <label className="inp-label">Profession / Classe</label>
-            <input
-              className="inp"
-              value={form.profession}
-              onChange={e => set('profession', e.target.value)}
-              placeholder="Ex: Développeur"
-            />
-          </div>
+              <div style={{ marginBottom: 12 }}>
+                <label className="inp-label">Âge</label>
+                <input
+                  className="inp"
+                  type="number"
+                  min="1"
+                  max="120"
+                  value={form.age}
+                  onChange={e => set('age', e.target.value)}
+                  placeholder="Votre âge"
+                />
+              </div>
+            </>
+          )}
 
-          {/* Error */}
           {error && (
-            <div style={{
-              padding: '10px 14px', borderRadius: 8, marginBottom: 12,
-              background: 'rgba(248,113,113,.08)', border: '1px solid rgba(248,113,113,.2)',
-              fontSize: 12, color: '#f87171',
-            }}>
+            <div style={{ padding: '10px 14px', borderRadius: 8, marginBottom: 12, background: 'rgba(248,113,113,.08)', border: '1px solid rgba(248,113,113,.2)', fontSize: 12, color: '#f87171' }}>
               ⚠️ {error}
             </div>
           )}
-
-          {/* Success */}
           {success && (
-            <div style={{
-              padding: '10px 14px', borderRadius: 8, marginBottom: 12,
-              background: 'rgba(52,211,153,.08)', border: '1px solid rgba(52,211,153,.22)',
-              fontSize: 12, color: '#34d399',
-            }}>
+            <div style={{ padding: '10px 14px', borderRadius: 8, marginBottom: 12, background: 'rgba(52,211,153,.08)', border: '1px solid rgba(52,211,153,.22)', fontSize: 12, color: '#34d399' }}>
               ✓ Profil mis à jour avec succès !
             </div>
           )}
 
-          {/* Actions */}
           <div style={{ display: 'flex', gap: 10, paddingTop: 4 }}>
-            <button
-              className="btn btn-primary"
-              style={{ flex: 1 }}
-              onClick={handleSave}
-              disabled={saving || success}
-            >
+            <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSave} disabled={saving || success || loading}>
               {saving ? (
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span className="loading-spin" style={{ width: 14, height: 14 }} />
@@ -164,23 +176,14 @@ export default function ProfileModal({ user, userId, onSave, onClose }) {
                 <>{Ic.save()} Enregistrer</>
               )}
             </button>
-            <button className="btn btn-ghost" onClick={onClose} disabled={saving}>
-              Annuler
-            </button>
+            <button className="btn btn-ghost" onClick={onClose} disabled={saving}>Annuler</button>
           </div>
         </div>
 
-        {/* Info BDD */}
-        <div style={{
-          padding: '10px 28px 14px', borderTop: '1px solid var(--border)',
-          fontSize: 10, color: 'var(--text3)', textAlign: 'center',
-        }}>
+        <div style={{ padding: '10px 28px 14px', borderTop: '1px solid var(--border)', fontSize: 10, color: 'var(--text3)', textAlign: 'center' }}>
           Les modifications sont enregistrées en base de données
         </div>
       </div>
     </div>
   );
 }
-
-
-

@@ -38,13 +38,14 @@ public class LearningController {
     public ResponseEntity<Map<String, Object>> submitGeneralQuiz(
             @PathVariable Long quizId,
             @RequestParam Long userId,
+            @RequestParam(required = false, defaultValue = "false") boolean isFinal,
             @RequestBody(required = false) List<AnswerDTO> answers
     ) {
         try {
             if (answers == null) {
                 answers = Collections.emptyList();
             }
-            Map<String, Object> result = learningService.submitGeneralQuiz(userId, answers, quizId);
+            Map<String, Object> result = learningService.submitGeneralQuiz(userId, answers, quizId, isFinal);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             // Log the real error server-side but always return 200 to the frontend

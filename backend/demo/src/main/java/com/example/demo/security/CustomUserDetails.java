@@ -1,12 +1,13 @@
 package com.example.demo.security;
 
-import com.example.demo.entity.User;
+import java.util.Collection;
+import java.util.Collections;
+
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
-import java.util.Collection;
-import java.util.Collections;
+import com.example.demo.entity.User;
 
 public class CustomUserDetails implements UserDetails {
 
@@ -38,7 +39,11 @@ public class CustomUserDetails implements UserDetails {
     public boolean isCredentialsNonExpired() { return true; }
 
     @Override
-    public boolean isEnabled() { return true; }
+    public boolean isEnabled() {
+        // Retourne false si le compte est bloqué (actif = false)
+        // Sauf si le blocage temporaire est expiré (géré dans AuthService)
+        return user.getActif() == null || Boolean.TRUE.equals(user.getActif());
+    }
 
     public Long getId() { return user.getId(); }
 }

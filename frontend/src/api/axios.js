@@ -1,14 +1,20 @@
-// src/api/axios.js
+/// src/api/axios.js
 // Instance Axios UNIQUE avec token JWT automatique
-// Tous les services DOIVENT utiliser ce fichier
+// Supporte ngrok : lit VITE_API_BASE_URL depuis .env (généré par start-dev.sh)
 
 import axios from 'axios';
 import { clearToken, isTokenExpired } from '../utils/token';
 
+// ── Base URL : URL ngrok (HTTPS) en priorité, sinon localhost ────
+const BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||   // URL ngrok injectée par start-dev.sh
+  'http://localhost:8686';                // fallback local
+
 const api = axios.create({
-  baseURL: 'http://localhost:8686',
+  baseURL: BASE_URL,
   headers: { 'Content-Type': 'application/json' },
 });
+
 // ── Ajoute le token JWT à chaque requête ─────────────────────────
 api.interceptors.request.use(
   (config) => {
@@ -21,6 +27,13 @@ api.interceptors.request.use(
       }
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    // ── En-tête ngrok : uniquement si on passe par ngrok ─────────
+    // Évite l'erreur CORS sur localhost
+    if (BASE_URL.includes('ngrok')) {
+      config.headers['ngrok-skip-browser-warning'] = 'true';
+    }
+
     return config;
   },
   (error) => Promise.reject(error)
@@ -41,4 +54,5 @@ api.interceptors.response.use(
   }
 );
 
+export const getBaseURL = () => BASE_URL;
 export default api;

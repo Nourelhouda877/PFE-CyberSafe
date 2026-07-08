@@ -56,12 +56,31 @@ export default function useRecommendationOnce({ userId, role, level }) {
       const { exists, data: existingData } = existsRes.data;
 
       if (exists && existingData) {
-        // Recommandation déjà en BDD → réafficher sans régénérer
-        setRecommendations(existingData);
-        setShowModal(true);
-        // Marquer en sessionStorage pour éviter tout appel redondant
-        if (sessionKey) sessionStorage.setItem(sessionKey, '1');
-        return;
+        // FIX : vérifier que les visuels sont suffisants avant de réutiliser le cache
+        // Si les visuels sont insuffisants (ex: 2 visuels pour 5 points à renforcer)
+        // → supprimer la reco BDD et régénérer
+        const savedVisuals   = existingData.visuals   || [];
+        const savedWeakPts   = existingData.weakPoints || [];
+        const expectedVisuals = Math.min(savedWeakPts.length, 5);
+
+        if (savedVisuals.length < expectedVisuals && expectedVisuals > 0) {
+          console.log(`[useRecommendationOnce] Cache invalide : ${savedVisuals.length} visuels pour ${expectedVisuals} points → suppression et régénération`);
+          // Supprimer la reco BDD via l'endpoint DELETE
+          try {
+            await api.delete(`/api/recommendations/user/${userId}/niveau/${level}`);
+          } catch (e) {
+            console.warn('[useRecommendationOnce] Suppression cache échouée:', e.message);
+          }
+          // Vider sessionStorage pour forcer régénération
+          if (sessionKey) sessionStorage.removeItem(sessionKey);
+          // Ne pas return → continuer vers generate-for-level
+        } else {
+          // Recommandation valide → réafficher sans régénérer
+          setRecommendations(existingData);
+          setShowModal(true);
+          if (sessionKey) sessionStorage.setItem(sessionKey, '1');
+          return;
+        }
       }
 
       // ── Étape 2 : garde sessionStorage (évite le double-appel en cas de

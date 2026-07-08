@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/axios';
+import { toEmbedUrl } from '../../utils/toEmbedUrl';
 import { buildDashboardStyles, Ic, buildParcours, buildLevelQuizQuestions } from './shared';
 import ProfileModal from './ProfileModal';
 import LevelUpModal from './LevelUpModal';
@@ -414,7 +415,7 @@ function CoursView({ cours, parcours, onBack, onComplete, onQuizDone, quizDone, 
         <div className="card" style={{ padding: '20px 24px' }}>
           <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 14 }}>{cours.title}</h2>
           {cours.description && <p style={{ fontSize: 13, color: 'var(--text3)', marginBottom: 16, lineHeight: 1.6 }}>{cours.description}</p>}
-          {cours.videoUrl ? <div className="vid-wrap"><iframe src={cours.videoUrl} title={cours.title} allowFullScreen /></div> : <div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)', fontSize: 13 }}>🎬 Vidéo non disponible</div>}
+          {cours.videoUrl ? <div className="vid-wrap"><iframe src={toEmbedUrl(cours.videoUrl)} title={cours.title} allowFullScreen /></div> : <div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)', fontSize: 13 }}>🎬 Vidéo non disponible</div>}
         </div>
       )}
 
@@ -721,7 +722,7 @@ export default function ProDashboardCore({ config }) {
   const S = buildDashboardStyles(accent, accent2);
 
   // ── État utilisateur ──────────────────────────────────────────
-  const [user, setUser] = useState({ nom: '', email: '', profession: '' });
+  const [user, setUser] = useState({ prenom: '', nom: '', email: '', profession: '' });
   const [userId, setUserId] = useState(null);
 
   // ── État progression (localStorage + BDD) ────────────────────
@@ -772,7 +773,7 @@ export default function ProDashboardCore({ config }) {
     fetchUserProfile().then(prof => {
       if (!prof) return;
       setUserId(prof.id);
-      setUser({ nom: prof.nom || '', email: prof.email || '', profession: prof.profession || '' });
+      setUser({ prenom: prof.prenom || '', nom: prof.nom || '', email: prof.email || '', profession: prof.profession || '' });
     });
   }, []);
 
@@ -918,8 +919,18 @@ export default function ProDashboardCore({ config }) {
     }
 
     // Appeler le service pour marquer le niveau comme terminé et passer au suivant
+    // On passe le score directement pour éviter la race condition entre
+    // saveNiveauQuizScore() et hasPassed70() côté backend.
     try {
-      const result = await ProProgressionService.completeLevelAndAdvance(niveau);
+      const niveauLabel = niveau === 'DEBUTANT' ? 'Débutant' : niveau === 'INTERMEDIAIRE' ? 'Intermédiaire' : 'Expert';
+      const result = await ProProgressionService.completeLevelAndAdvance(niveau, finalPct, `Quiz Final Niveau ${niveauLabel}`);
+
+      // ── Enregistrer les XP du niveau dans User.nbXp (comme profil enfant) ──
+      if (userId && xp > 0) {
+        try {
+          await api.post('/api/users/xp', { xp, niveau });
+        } catch (e) { console.warn('Save XP PRO:', e.message); }
+      }
       if (result.success && result.newToken) {
         localStorage.setItem('accessToken', result.newToken);
       }
@@ -959,8 +970,10 @@ export default function ProDashboardCore({ config }) {
   const toggleExpand = id => setExpandedParcours(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   // ── Profil user display ───────────────────────────────────────
-  const displayName = user.nom ? user.nom : (user.email ? user.email.split('@')[0] : 'Professionnel');
-  const initials = user.nom ? user.nom.slice(0, 2).toUpperCase() : user.email?.slice(0, 2).toUpperCase() || 'SC';
+  const displayName = [user.prenom, user.nom].filter(Boolean).join(' ') || (user.email ? user.email.split('@')[0] : 'Professionnel');
+  const initials = user.prenom
+    ? (user.prenom[0] + (user.nom ? user.nom[0] : '')).toUpperCase()
+    : user.nom ? user.nom.slice(0, 2).toUpperCase() : user.email?.slice(0, 2).toUpperCase() || 'SC';
 
   // ── Nav items ─────────────────────────────────────────────────
   const NAV_ITEMS = [
@@ -1009,6 +1022,7 @@ export default function ProDashboardCore({ config }) {
           onSave={updated => {
             setUser(u => ({
               ...u,
+              prenom: updated.prenom !== undefined ? updated.prenom : u.prenom,
               nom: updated.nom !== undefined ? updated.nom : u.nom,
               email: updated.email !== undefined ? updated.email : u.email,
               profession: updated.profession !== undefined ? updated.profession : u.profession,
@@ -1309,3 +1323,7 @@ export default function ProDashboardCore({ config }) {
     </>
   );
 }
+
+
+
+

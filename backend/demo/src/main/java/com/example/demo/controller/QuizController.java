@@ -46,19 +46,12 @@ public class QuizController {
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) return ResponseEntity.status(404).body(new ApiResponse(false, "User not found"));
 
-        Integer rawScore = request.getScore();
-        int score = (rawScore != null) ? rawScore : 0;
-
-        // Simple thresholds: <50 DEBUTANT, 50-80 INTERMEDIAIRE, >80 PRO
-        Niveau niveau;
-        if (score < 50) niveau = Niveau.DEBUTANT;
-        else if (score <= 80) niveau = Niveau.INTERMEDIAIRE;
-        else niveau = Niveau.EXPERT;
-
-        user.setNiveau(niveau);
-        userRepository.save(user);
-
-        return ResponseEntity.ok(new ApiResponse(true, "Niveau mis à jour: " + niveau.name()));
+        // Cet endpoint ne modifie plus le niveau utilisateur.
+        // Le niveau est uniquement changé via :
+        //   POST /api/sessions/pro/level-complete/{niveau}  (quiz final PRO)
+        //   POST /api/users/level                           (quiz de positionnement)
+        //   POST /api/niveau/evaluate                       (positionnement enfant)
+        return ResponseEntity.ok(new ApiResponse(true, "Score reçu."));
     }
 
     @PostMapping

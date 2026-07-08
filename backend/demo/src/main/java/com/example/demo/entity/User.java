@@ -48,6 +48,16 @@ public class User {
     @Enumerated(EnumType.STRING)
     private Profil profil; // ENFANT / PROFESSIONNEL
 
+    // ================= XP Total =================
+    private Integer nbXp = 0;  // Total des XP accumulés sur tout le parcours
+
+    // ================= Blocage =================
+    private Boolean actif = true;          // true = actif, false = bloqué
+    private LocalDateTime blockedUntil;    // null = bloqué indéfiniment, sinon date de fin
+
+    @Enumerated(EnumType.STRING)
+    private Niveau niveauAvantBlocage;     // sauvegarde du niveau avant auto-blocage (restauré au débloquage)
+
     // ================= Relations =================
 
     @JsonIgnore
@@ -87,6 +97,7 @@ public class User {
         this.role = role;
         this.provider = provider;
         this.providerId = providerId;
+        this.actif = true;
     }
 
     // ================= Getters & Setters =================
@@ -145,6 +156,23 @@ public class User {
 
     public Profil getProfil() { return profil; }
     public void setProfil(Profil profil) { this.profil = profil; }
+
+    public Boolean getActif() { return actif; }
+    public void setActif(Boolean actif) { this.actif = actif; }
+
+    public LocalDateTime getBlockedUntil() { return blockedUntil; }
+    public void setBlockedUntil(LocalDateTime blockedUntil) { this.blockedUntil = blockedUntil; }
+
+    public Niveau getNiveauAvantBlocage() { return niveauAvantBlocage; }
+    public void setNiveauAvantBlocage(Niveau niveauAvantBlocage) { this.niveauAvantBlocage = niveauAvantBlocage; }
+
+    public Integer getNbXp() { return nbXp != null ? nbXp : 0; }
+    public void setNbXp(Integer nbXp) { this.nbXp = nbXp; }
+
+    /** Ajoute des XP au total existant (jamais négatif). */
+    public void addXp(int xp) {
+        this.nbXp = (this.nbXp != null ? this.nbXp : 0) + Math.max(0, xp);
+    }
 
     public List<UserAnswer> getUserAnswers() { return userAnswers; }
     public void setUserAnswers(List<UserAnswer> userAnswers) { this.userAnswers = userAnswers; }

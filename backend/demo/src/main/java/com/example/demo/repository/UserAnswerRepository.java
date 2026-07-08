@@ -26,6 +26,12 @@ public interface UserAnswerRepository extends JpaRepository<UserAnswer, Long> {
            "WHERE ua.user.id = :userId AND ua.question.quiz.cours IS NOT NULL")
     List<Long> findCompletedCoursIdsByUserId(@Param("userId") Long userId);
 
+    // ✅ Cours consultés (type CONSULTATION — pas liés à une question BDD)
+    // Le courseTitle est encodé dans selectedOption sous la forme "CONSULTATION|<courseTitle>"
+    @Query("SELECT ua.selectedOption FROM UserAnswer ua " +
+           "WHERE ua.user.id = :userId AND ua.selectedOption LIKE 'CONSULTATION|%'")
+    List<String> findConsultationsByUserId(@Param("userId") Long userId);
+
     // Sessions répondues (via cours → session)
     @Query("SELECT DISTINCT ua.question.quiz.cours.session.id FROM UserAnswer ua " +
            "WHERE ua.user.id = :userId AND ua.question.quiz.cours.session IS NOT NULL")

@@ -1,7 +1,10 @@
 package com.example.demo.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -25,7 +28,6 @@ public class Cours {
     private Integer xp;
     private Integer ordre;
 
-    // New fields for dynamic content
     private String duration;     // "5 min", "7 min", etc.
 
     @Column(length = 500)
@@ -41,13 +43,14 @@ public class Cours {
     @JoinColumn(name = "session_id")
     private Session session;
 
-    @OneToOne(mappedBy = "cours")
+    @JsonIgnore  // ← CORRECTION : évite la boucle circulaire Cours → Quiz → Cours → ...
+    @OneToOne(mappedBy = "cours", fetch = FetchType.LAZY)
     private Quiz quiz;
 
     // ===== Constructors =====
     public Cours() {}
 
-    public Cours(Long id, String title, Boolean obligatoire,String type,Integer xp,Integer ordre, Session session) {
+    public Cours(Long id, String title, Boolean obligatoire, String type, Integer xp, Integer ordre, Session session) {
         this.id = id;
         this.title = title;
         this.obligatoire = obligatoire;
@@ -58,46 +61,21 @@ public class Cours {
     }
 
     // ===== Getters & Setters =====
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public Long getId() {
-        return id;
-    }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
 
-    public String getTitle() {
-        return title;
-    }
+    public Boolean getObligatoire() { return obligatoire; }
+    public void setObligatoire(Boolean obligatoire) { this.obligatoire = obligatoire; }
 
-    public Boolean getObligatoire() {
-        return obligatoire;
-    }
+    public Session getSession() { return session; }
+    public void setSession(Session session) { this.session = session; }
 
-    public Session getSession() {
-        return session;
-    }
+    public Quiz getQuiz() { return quiz; }
+    public void setQuiz(Quiz quiz) { this.quiz = quiz; }
 
-    public Quiz getQuiz() {
-        return quiz;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public void setTitle(String title) {
-        this.title = title;
-    }
-
-    public void setObligatoire(Boolean obligatoire) {
-        this.obligatoire = obligatoire;
-    }
-
-    public void setSession(Session session) {
-        this.session = session;
-    }
-
-    public void setQuiz(Quiz quiz) {
-        this.quiz = quiz;
-    }
     public String getType() { return type; }
     public void setType(String type) { this.type = type; }
 

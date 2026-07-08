@@ -96,6 +96,23 @@ public class SessionService {
 
     // ── Mapping Cours → CoursDTO ──────────────────────────────────
 
+    /**
+     * Convertit une URL YouTube watch/youtu.be en URL embed pour iframe.
+     */
+    private String toEmbedUrl(String url) {
+        if (url == null || url.isBlank()) return url;
+        if (url.contains("youtube.com/embed/")) return url;
+        if (url.contains("youtube.com/watch")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]v=([^&]+)").matcher(url);
+            if (m.find()) return "https://www.youtube.com/embed/" + m.group(1);
+        }
+        if (url.contains("youtu.be/")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("youtu\\.be/([^?&]+)").matcher(url);
+            if (m.find()) return "https://www.youtube.com/embed/" + m.group(1);
+        }
+        return url;
+    }
+
     private CoursDTO toCoursDTO(Cours cours) {
         CoursDTO dto = new CoursDTO();
         dto.setId(cours.getId());
@@ -106,7 +123,7 @@ public class SessionService {
         dto.setObligatoire(cours.getObligatoire());
         dto.setDuration(cours.getDuration());
         dto.setDescription(cours.getDescription());
-        dto.setVideoUrl(cours.getVideoUrl());
+        dto.setVideoUrl(toEmbedUrl(cours.getVideoUrl()));
 
         // Contenu selon le type
         if ("text".equals(cours.getType())) {
@@ -116,7 +133,7 @@ public class SessionService {
         } else if ("video".equals(cours.getType())) {
             videoCoursRepository.findByCoursId(cours.getId())
                     .ifPresent(vc -> {
-                        dto.setVideoUrl(vc.getVideoUrl());
+                        dto.setVideoUrl(toEmbedUrl(vc.getVideoUrl()));
                         dto.setVideoTitre(vc.getVideoTitre());
                         dto.setVideoDesc(vc.getVideoDesc());
                     });

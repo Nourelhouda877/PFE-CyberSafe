@@ -119,21 +119,48 @@ public class ProLevelProgressionService {
     }
 
     public boolean isFinalQuizPassed(Long userId, Niveau niveau) {
-        List<String> keywords = switch (niveau) {
-            case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
-            case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
-            case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
+        // ✅ Méthode 1 : Vérification via QuizType.FINAL (la plus fiable — pas de faux positif)
+        try {
+            List<Score> finalScores = scoreRepository.findFinalQuizScores(userId, niveau, Profil.PROFESSIONNEL);
+            if (finalScores != null && !finalScores.isEmpty()) return true;
+        } catch (Exception ignored) {}
+
+        // ✅ Méthode 2 : Tous les labels réellement envoyés par les dashboards frontend
+        java.util.List<String> allLabels = switch (niveau) {
+            case DEBUTANT      -> java.util.List.of(
+                "Quiz Final — Pro Débutant",
+                "Quiz Final Niveau Débutant",
+                "Quiz Final Niveau DEBUTANT",
+                "Quiz Final Niveau DEBUTANT"
+            );
+            case INTERMEDIAIRE -> java.util.List.of(
+                "Quiz Final — Niveau Intermédiaire",
+                "Quiz Final Niveau Intermédiaire",
+                "Quiz Final Niveau INTERMEDIAIRE",
+                "Quiz Final Niveau INTERMEDIAIRE"
+            );
+            case EXPERT, PRO   -> java.util.List.of(
+                "Quiz Final — Niveau Expert",
+                "Quiz Final Niveau Expert",
+                "Quiz Final Niveau EXPERT",
+                "Expert — Professionnel",
+                "Expert — Professionnel"
+            );
         };
-        return keywords.stream()
-            .anyMatch(kw -> scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, kw));
+        for (String lbl : allLabels) {
+            try {
+                if (scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, lbl)) return true;
+            } catch (Exception ignored) {}
+        }
+        return false;
     }
 
     public Double getFinalQuizBestScore(Long userId, Niveau niveau) {
         List<Score> allScores = scoreRepository.findByUserId(userId);
         List<String> keywords = switch (niveau) {
-            case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
-            case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
-            case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
+            case DEBUTANT      -> java.util.List.of("Quiz Final — Pro Débutant", "Quiz Final Niveau Débutant", "Quiz Final Niveau DEBUTANT");
+            case INTERMEDIAIRE -> java.util.List.of("Quiz Final — Niveau Intermédiaire", "Quiz Final Niveau Intermédiaire", "Quiz Final Niveau INTERMEDIAIRE");
+            case EXPERT, PRO   -> java.util.List.of("Quiz Final — Niveau Expert", "Quiz Final Niveau Expert", "Quiz Final Niveau EXPERT", "Expert — Professionnel");
         };
         return allScores.stream()
             .filter(s -> s.getLabel() != null && s.getScore() != null && s.getScore() >= 70
@@ -217,6 +244,107 @@ public class ProLevelProgressionService {
         return sessions.isEmpty() ? SESSIONS_PAR_NIVEAU : sessions.size();
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

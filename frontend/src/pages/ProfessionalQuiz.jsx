@@ -6,6 +6,8 @@ import { useNavigate } from "react-router-dom";
 import { getLevelRoute, detectLevel } from '../utils/levelRoute';
 import { getUserFromToken, getIdFromToken } from '../utils/token';
 import { saveScore, saveAnswers, updateUserLevel } from '../services/QuizService';
+import { useQuizGuard } from '../hooks/useQuizGuard';
+import QuizBlockedOverlay from '../components/QuizBlockedOverlay';
 
 const QUIZ_DURATION = 180;
 
@@ -100,9 +102,26 @@ export default function QuizWithTimer() {
   const [selected, setSelected] = useState(null);
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION);
   const [redirectCountdown, setRedirectCountdown] = useState(3);
-  const [saving, setSaving] = useState(false); // ← NOUVEAU
-  const [saved, setSaved]   = useState(false); // ← NOUVEAU
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved]   = useState(false);
   const intervalRef = useRef(null);
+
+  // ── Anti-triche ──────────────────────────────────────────────
+  const [blocked, setBlocked] = useState(false);
+  const [blockReason, setBlockReason] = useState(null);
+
+  // Actif uniquement pendant la phase quiz et si non bloqué
+  useQuizGuard(
+    phase === 'quiz' && !blocked,
+    (reason) => {
+      setBlockReason(reason);
+      setBlocked(true);
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    }
+  );
+
+  // Bloquer l'overlay avant tout autre rendu si bloqué
+  if (blocked) return <QuizBlockedOverlay reason={blockReason} />;
 
   const endQuiz = useCallback(() => { clearInterval(intervalRef.current); setPhase("result"); }, []);
   const nextQuestion = useCallback(() => {
@@ -400,3 +419,5 @@ export default function QuizWithTimer() {
     </>
   );
 }
+
+

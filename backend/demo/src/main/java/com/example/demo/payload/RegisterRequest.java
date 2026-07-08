@@ -15,6 +15,10 @@ public class RegisterRequest {
     private Profil profil;
     private Role role;
 
+    // ── reCAPTCHA v2 ──────────────────────────────────────────────────────────
+    private String recaptchaToken;
+    // ─────────────────────────────────────────────────────────────────────────
+
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
     public String getPassword() { return password; }
@@ -33,4 +37,9 @@ public class RegisterRequest {
     public void setProfil(Profil profil) { this.profil = profil; }
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
+
+    // ── reCAPTCHA ─────────────────────────────────────────────────────────────
+    public String getRecaptchaToken() { return recaptchaToken; }
+    public void setRecaptchaToken(String recaptchaToken) { this.recaptchaToken = recaptchaToken; }
+    // ─────────────────────────────────────────────────────────────────────────
 }

@@ -54,6 +54,8 @@ export default function RecommendationsHistoryModal({ userId, profil = 'ENFANT',
             improvements:        freshReco.improvements         || [],
             resources:           freshReco.resources            || [],
             resourcesExplanation: freshReco.resourcesExplanation || '',
+            visuals:             freshReco.visuals              || [],
+            visualsExplanation:  freshReco.visualsExplanation   || '',
             encouragement:       freshReco.encouragement        || '',
             _fresh: true,
           }];
@@ -75,6 +77,8 @@ export default function RecommendationsHistoryModal({ userId, profil = 'ENFANT',
             improvements: freshReco.improvements || [],
             resources: freshReco.resources || [],
             resourcesExplanation: freshReco.resourcesExplanation || '',
+            visuals: freshReco.visuals || [],
+            visualsExplanation: freshReco.visualsExplanation || '',
             encouragement: freshReco.encouragement || '',
             _fresh: true,
           }]);
@@ -157,6 +161,7 @@ export default function RecommendationsHistoryModal({ userId, profil = 'ENFANT',
     const improvements = selected.improvements || [];
     const resources    = selected.resources    || [];
     const weakPoints   = selected.weakPoints   || [];
+    const visuals      = selected.visuals      || [];
     const pct          = selected.scorePercent ?? 0;
 
     return (
@@ -236,6 +241,31 @@ export default function RecommendationsHistoryModal({ userId, profil = 'ENFANT',
                   <span style={{ color: textMain, fontSize: '0.85rem' }}>{tip}</span>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Visuels (images + mind maps) */}
+          {visuals.length > 0 && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: accent, marginBottom: 8 }}>
+                🖼️ {selected.visualsExplanation || 'SUPPORTS VISUELS'}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 10 }}>
+                {visuals.map((v, i) => (
+                  <div key={i} style={{ background: cardBg, border: `1px solid ${cardBorder}`, borderRadius: 12, overflow: 'hidden' }}>
+                    <img
+                      src={v.src}
+                      alt={v.alt || v.title}
+                      style={{ width: '100%', height: 130, objectFit: 'cover', display: 'block' }}
+                      onError={(e) => { e.target.style.display = 'none'; }}
+                    />
+                    <div style={{ padding: '8px 10px' }}>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 700, color: textMain }}>{v.emoji} {v.title}</div>
+                      {v.description && <div style={{ fontSize: '0.68rem', color: textSub, marginTop: 2 }}>{v.description}</div>}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

@@ -50,6 +50,21 @@ public class AuthService {
         User user = userRepository.findByEmail(request.getEmail())
             .orElseThrow(() -> new RuntimeException("Utilisateur introuvable"));
 
+        // ── Vérification blocage ──────────────────────────────────────────────
+        if (Boolean.FALSE.equals(user.getActif())) {
+            // Si blocage temporaire et délai expiré → débloquer automatiquement
+            if (user.getBlockedUntil() != null && LocalDateTime.now().isAfter(user.getBlockedUntil())) {
+                user.setActif(true);
+                user.setBlockedUntil(null);
+                userRepository.save(user);
+            } else {
+                String msg = user.getBlockedUntil() != null
+                    ? "Votre compte est suspendu jusqu'au " + user.getBlockedUntil().toLocalDate()
+                    : "Votre compte est suspendu. Contactez l'administrateur.";
+                throw new RuntimeException(msg);
+            }
+        }
+
         String token = jwtUtil.generateToken(user);
 
         String currentLevel = user.getNiveau() != null ? user.getNiveau().name() : null;

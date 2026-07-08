@@ -463,8 +463,7 @@ export default function CyberSecurityHomepage() {
               </h2>
               
               <p className="text-lg text-gray-300 leading-relaxed">
-                Grâce à des <span className="text-purple-400 font-semibold">leçons interactives amusantes</span> et à de <span className="text-pink-400 font-semibold">merveilleuses histoires</span>, SafeCyber Academy aide les enfants de <span className="text-cyan-400 font-bold">6 à 12 ans</span> à comprendre la sécurité en ligne et à se protéger sur Internet.
-              </p>
+SafeCyber Academy aide les enfants à comprendre la sécurité en ligne et à se protéger sur Internet.              </p>
 
               <div className="flex items-center space-x-4 p-4 glass-morphism rounded-2xl">
                 <div className="w-12 h-12 bg-gradient-to-br from-green-500 to-emerald-600 rounded-full flex items-center justify-center shadow-lg">

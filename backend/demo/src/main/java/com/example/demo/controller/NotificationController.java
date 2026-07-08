@@ -61,11 +61,6 @@ public class NotificationController {
         String message = body.getOrDefault("message", "");
         String type    = body.getOrDefault("type", "INFO");
 
-        // Reject empty message — column is NOT NULL
-        if (message == null || message.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "message is required"));
-        }
-
         NotificationDTO dto = notificationService.createNotification(userId, icon, message, type);
         // dto peut être null si dédupliqué → retourner 200 quand même
         if (dto == null) return ResponseEntity.ok(Map.of("deduplicated", true));
@@ -96,11 +91,16 @@ public class NotificationController {
         return ResponseEntity.ok().build();
     }
 
+    /**
+     * DELETE /api/notifications/all
+     * Supprime toutes les notifications normales de l'utilisateur (hors PROG_STATE).
+     * Utilisé au premier login après inscription pour repartir de zéro.
+     */
     @DeleteMapping("/api/notifications/all")
     public ResponseEntity<Void> deleteAllNotifications() {
         Long userId = getCurrentUserId();
         if (userId == null) return ResponseEntity.status(401).build();
-        notificationService.deleteAllForUser(userId);
+        notificationService.deleteAllNotifications(userId);
         return ResponseEntity.ok().build();
     }
 

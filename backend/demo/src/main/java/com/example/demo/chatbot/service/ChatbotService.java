@@ -64,27 +64,21 @@ public class ChatbotService {
         this.objectMapper         = new ObjectMapper();
     }
 
-    // ── Salutations détectées côté service (avant tout appel LLM) ──
+    // Salutations detectees cote service (avant tout appel LLM)
     private static final List<String> GREETING_TRIGGERS = Arrays.asList(
         "bonjour","bonsoir","salut","hello","hi","hey","coucou","yo",
-        "bonj","bjr","bsr","slt","bon jour","bonne nuit","bonne soirée",
-        "bonne journée","au revoir","bye","ciao","à bientôt","merci","thanks"
+        "bonj","bjr","bsr","slt","bon jour","bonne nuit","bonne soiree",
+        "bonne journee","au revoir","bye","ciao","a bientot","merci","thanks"
     );
 
     private boolean isGreetingOnly(String message) {
         String lower = message.toLowerCase().trim();
-        // Trop long pour être juste une salutation
         if (lower.length() > 40) return false;
-        // Vérifie que le message est composé UNIQUEMENT de salutations (pas un mot dans une phrase)
         return GREETING_TRIGGERS.stream().anyMatch(g -> {
-            // Égalité exacte
             if (lower.equals(g)) return true;
-            // Le message commence par la salutation suivie d'un séparateur
             if (lower.startsWith(g + " ") || lower.startsWith(g + "!") || lower.startsWith(g + ",") || lower.startsWith(g + ".")) {
-                // Vérifier que le reste est aussi une salutation ou vide
                 String rest = lower.substring(g.length()).trim().replaceAll("[!,.]", "").trim();
                 if (rest.isEmpty()) return true;
-                // Autoriser "bonjour cyberbot", "salut bot", etc. (max 1 mot après)
                 return !rest.contains(" ") && rest.length() <= 10;
             }
             return false;
@@ -96,30 +90,33 @@ public class ChatbotService {
         Role role = userOpt.map(User::getRole).orElse(null);
 
         if (Role.ENFANT.equals(role)) {
-            return "👋 Salut ! Je suis CyberBot 🛡️ ! Qu'est-ce que tu veux apprendre sur la cybersécurité ? 🤩";
+            return "Salut ! Je suis CyberBot ! Qu'est-ce que tu veux apprendre sur la cybersecurite ?";
         } else if (Role.PROFESSIONNEL.equals(role)) {
-            return "Bonjour ! Je suis CyberBot, votre assistant cybersécurité. Comment puis-je vous aider ?";
+            return "Bonjour ! Je suis CyberBot, votre assistant cybersecurite. Comment puis-je vous aider ?";
         } else {
-            return "👋 Bonjour ! Je suis **CyberBot**, votre assistant cybersécurité. Posez-moi vos questions !";
+            return "Bonjour ! Je suis CyberBot, votre assistant cybersecurite. Posez-moi vos questions !";
         }
     }
-
-
 
     public ChatResponse chat(ChatRequest request, String userEmail) {
         String message = request.getMessage() == null ? "" : request.getMessage().trim();
         if (message.isBlank()) return ChatResponse.offTopic();
 
-        // ── Salutations : réponse immédiate sans passer par le LLM ──
         if (isGreetingOnly(message)) {
             String reply = buildGreetingReply(userEmail);
             persistLog(message, reply, userEmail);
             return new ChatResponse(reply, false);
         }
 
-        ClassificationResult classification = domainClassifier.classify(message);
-        if (!classification.isCyberSecurity) {
-            return ChatResponse.offTopic();
+        // Classifier désactivé pour les messages courts (max 60 chars) :
+        // les fautes de frappe ou tournures inhabituelles (ex: "fishning") seraient
+        // faussement rejetées. Le LLM lui-même refuse les hors-sujets via son system prompt.
+        boolean skipClassifier = message.length() <= 60;
+        if (!skipClassifier) {
+            ClassificationResult classification = domainClassifier.classify(message, getLastBotMessage(request.getHistory()));
+            if (!classification.isCyberSecurity) {
+                return ChatResponse.offTopic();
+            }
         }
 
         RagMatch ragMatch   = embeddingService.findBestMatch(message);
@@ -139,18 +136,22 @@ public class ChatbotService {
             return response;
 
         } catch (Exception e) {
-            log.error("Groq error: {}", e.getMessage());
+            log.error("[Groq] Erreur lors de l'appel API: {}", e.getMessage());
+            // Détecter si c'est un problème de clé API
+            String errMsg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
+            if (errMsg.contains("401") || errMsg.contains("403") || errMsg.contains("invalid api key")
+                    || errMsg.contains("api key") || errMsg.contains("authentication")) {
+                ChatResponse r = new ChatResponse();
+                r.setReply("⚠️ Le service IA est temporairement indisponible (clé API invalide). Veuillez contacter l'administrateur.");
+                return r;
+            }
             return ChatResponse.errorFallback();
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // RÉCUPÉRER L'HISTORIQUE
-    // ─────────────────────────────────────────────────────────────────────────
-
     public List<ChatHistoryResponse> getHistory(String userEmail) {
         return userRepository.findByEmail(userEmail)
-            .map(user -> chatbotLogRepository.findTop50ByUserOrderByTimestampAsc(user)
+            .map(user -> chatbotLogRepository.findByUserOrderByTimestampAsc(user)
                 .stream()
                 .map(log -> new ChatHistoryResponse(
                     log.getId(),
@@ -163,79 +164,87 @@ public class ChatbotService {
             .orElse(List.of());
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // EFFACER L'HISTORIQUE
-    // ─────────────────────────────────────────────────────────────────────────
-
     public void clearHistory(String userEmail) {
-        userRepository.findByEmail(userEmail).ifPresent(user -> {
-            List<ChatbotLog> logs = chatbotLogRepository.findTop50ByUserOrderByTimestampAsc(user);
-            chatbotLogRepository.deleteAll(logs);
-        });
+        userRepository.findByEmail(userEmail).ifPresent(user ->
+            chatbotLogRepository.deleteByUser(user)
+        );
     }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // HELPERS PRIVÉS
-    // ─────────────────────────────────────────────────────────────────────────
 
     private String buildProfileContext(String userEmail) {
         if (userEmail == null) return "";
         Optional<User> userOpt = userRepository.findByEmail(userEmail);
         if (userOpt.isEmpty()) return "";
-        Role role = userOpt.get().getRole();
+        User user = userOpt.get();
+        Role role = user.getRole();
+
         if (Role.ENFANT.equals(role)) {
-            return """
-                PROFIL UTILISATEUR: ENFANT
-                - Utilise un langage très simple, des métaphores du quotidien et des emojis adaptés.
-                - Évite tout jargon technique. Maximum 120 mots. Ton bienveillant et encourageant.
-                """;
+            String prenom = user.getPrenom() != null ? user.getPrenom() : "toi";
+            return "========================================\n"
+                 + "PROFIL UTILISATEUR : ENFANT (prenom : " + prenom + ")\n"
+                 + "========================================\n"
+                 + "REGLES ABSOLUES :\n"
+                 + "1. LANGAGE : Mots simples du quotidien. Jamais de termes techniques sans explication.\n"
+                 + "2. LONGUEUR : Maximum 100 mots. Court = mieux.\n"
+                 + "3. EMOJIS : 2-3 emojis par reponse.\n"
+                 + "4. TON : Bienveillant, encourageant, comme un grand frere/soeur.\n"
+                 + "5. METAPHORES : Compare a des choses concretes (mot de passe = cle de maison, virus = rhume pour l'ordi).\n"
+                 + "6. EXEMPLES : Tires du quotidien de l'enfant (jeux video, ecole, reseaux sociaux).\n"
+                 + "7. STRUCTURE : Maximum 3 points. Pas de tableaux.\n"
+                 + "8. INTERDIT : Pas de sigles non expliques (CVE, NIST, ISO...), pas de code, pas de commandes.\n"
+                 + "9. FIN : Termine par une question d'encouragement (\"Tu as compris ?\").\n";
+
         } else if (Role.PROFESSIONNEL.equals(role)) {
-            return """
-                PROFIL UTILISATEUR: PROFESSIONNEL
-                - Fournis des réponses techniques et précises avec le bon vocabulaire du domaine.
-                - Cite les standards (NIST, OWASP, CVE, ISO 27001…) quand pertinent.
-                """;
+            String prenom = user.getPrenom() != null ? user.getPrenom() : "";
+            String prenomPart = prenom.isEmpty() ? "" : " (prenom : " + prenom + ")";
+            return "========================================\n"
+                 + "PROFIL UTILISATEUR : PROFESSIONNEL" + prenomPart + "\n"
+                 + "========================================\n"
+                 + "REGLES :\n"
+                 + "1. LANGAGE : Vocabulaire technique precis, sans simplification excessive.\n"
+                 + "2. LONGUEUR : Reponse complete jusqu'a 400 mots si necessaire.\n"
+                 + "3. STANDARDS : Cite NIST CSF, OWASP Top 10, ISO 27001/27002, MITRE ATT&CK, CVE/CVSS quand pertinent.\n"
+                 + "4. STRUCTURE : Listes a puces, sections claires, exemples concrets d'entreprise.\n"
+                 + "5. PROFONDEUR : Explique les mecanismes techniques, vecteurs d'attaque, contre-mesures.\n"
+                 + "6. RECOMMANDATIONS : Outils, configurations, procedures actionnables.\n"
+                 + "7. NUANCES : Limites, compromis securite/performance, cas particuliers.\n"
+                 + "8. PAS D'EMOJIS sauf si justifie.\n";
         }
         return "";
     }
 
     private String buildRagContext(RagMatch match) {
         RagEntry e = match.entry;
-        return String.format("""
-            CONTEXTE RAG (similarité=%.2f) :
-            Question de référence : %s
-            Réponse de référence  : %s
-            ──
-            Utilise ce contexte comme base principale de ta réponse.
-            """, match.score, e.getQuestion(), e.getAnswer());
+        return String.format(
+            "CONTEXTE RAG (similarite=%.2f) :\n"
+          + "Question de reference : %s\n"
+          + "Reponse de reference  : %s\n"
+          + "--\n"
+          + "Utilise ce contexte comme base principale de ta reponse.\n",
+            match.score, e.getQuestion(), e.getAnswer());
     }
 
     private String buildSystemPrompt(String profileContext, String ragContext) {
-        return String.format("""
-            Tu es CyberBot, un assistant expert EXCLUSIVEMENT spécialisé en cybersécurité.
-            Tu réponds UNIQUEMENT aux questions relatives à la cybersécurité.
-            
-            IMPORTANT : Si l'utilisateur envoie une salutation (bonjour, bonsoir, salut, hello, hi, bonne nuit, au revoir, bye, merci, etc.),
-            réponds toujours poliment à la salutation et invite-le à poser une question sur la cybersécurité.
-            Ne réponds JAMAIS "Je suis spécialisé uniquement en cybersécurité" à une simple salutation.
-            
-            Si une question n'est PAS liée à la cybersécurité (et que ce n'est pas une salutation), réponds exactement :
-            "Je suis spécialisé uniquement en cybersécurité."
-            
-            %s
-            
-            %s
-            
-            Réponds toujours en français sauf si l'utilisateur écrit dans une autre langue.
-            Sois précis, pédagogique et structuré. Utilise des listes à puces si nécessaire.
-            """, profileContext, ragContext);
+        return String.format(
+            "Tu es CyberBot, un assistant expert EXCLUSIVEMENT specialise en cybersecurite.\n"
+          + "Tu reponds UNIQUEMENT aux questions relatives a la cybersecurite.\n\n"
+          + "IMPORTANT : Si l'utilisateur envoie une salutation (bonjour, bonsoir, salut, hello, hi, bonne nuit, au revoir, bye, merci, etc.),\n"
+          + "reponds toujours poliment et invite-le a poser une question sur la cybersecurite.\n"
+          + "Ne reponds JAMAIS \"Je suis specialise uniquement en cybersecurite\" a une simple salutation.\n\n"
+          + "Si une question n'est PAS liee a la cybersecurite (et que ce n'est pas une salutation), reponds exactement :\n"
+          + "\"Je suis specialise uniquement en cybersecurite.\"\n\n"
+          + "%s\n\n"
+          + "%s\n\n"
+          + "Reponds toujours en francais sauf si l'utilisateur ecrit dans une autre langue.\n"
+          + "ADAPTE IMPERATIVEMENT ton style, ton vocabulaire et ta longueur selon le profil utilisateur ci-dessus.\n"
+          + "Un enfant doit recevoir une reponse simple et courte. Un professionnel doit recevoir une reponse technique et complete.\n",
+            profileContext, ragContext);
     }
 
     private String callGroqLlama(String userMessage,
                                   List<MessageHistory> history,
                                   String systemPrompt) throws Exception {
         if (groqApiKey == null || groqApiKey.isBlank()) {
-            throw new IllegalStateException("GROQ_API_KEY non configuré");
+            throw new IllegalStateException("GROQ_API_KEY non configure");
         }
 
         ObjectNode body = objectMapper.createObjectNode();
@@ -270,12 +279,45 @@ public class ChatbotService {
         HttpEntity<String> entity =
             new HttpEntity<>(objectMapper.writeValueAsString(body), headers);
 
-        ResponseEntity<String> response =
-            restTemplate.postForEntity(GROQ_URL, entity, String.class);
+        ResponseEntity<String> response;
+        try {
+            response = restTemplate.postForEntity(GROQ_URL, entity, String.class);
+        } catch (org.springframework.web.client.HttpClientErrorException e) {
+            log.error("[Groq] Erreur HTTP {} — body: {}", e.getStatusCode(), e.getResponseBodyAsString());
+            throw new RuntimeException("Groq API error: " + e.getStatusCode() + " — vérifiez la clé API dans application.properties");
+        }
 
         JsonNode root = objectMapper.readTree(response.getBody());
-        return root.at("/choices/0/message/content")
-                   .asText("Désolé, je n'ai pas pu générer une réponse.");
+
+        // Vérifier si Groq a renvoyé une erreur dans le body (ex: clé invalide, rate limit)
+        if (root.has("error")) {
+            String errMsg = root.at("/error/message").asText("Erreur inconnue");
+            String errType = root.at("/error/type").asText("");
+            log.error("[Groq] Erreur API: type={} message={}", errType, errMsg);
+            throw new RuntimeException("Groq API error: " + errMsg);
+        }
+
+        String content = root.at("/choices/0/message/content").asText("");
+        if (content.isBlank()) {
+            log.error("[Groq] Réponse vide — body complet: {}", response.getBody());
+            throw new RuntimeException("Groq a retourné une réponse vide");
+        }
+        return content;
+    }
+
+    /**
+     * Extrait le dernier message du bot depuis l'historique de conversation.
+     * Utilisé pour détecter les messages de suivi conversationnel.
+     */
+    private String getLastBotMessage(List<MessageHistory> history) {
+        if (history == null || history.isEmpty()) return null;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            MessageHistory h = history.get(i);
+            if ("assistant".equals(h.getRole()) || "bot".equals(h.getRole())) {
+                return h.getContent();
+            }
+        }
+        return null;
     }
 
     private void persistLog(String message, String reply, String userEmail) {
@@ -293,6 +335,33 @@ public class ChatbotService {
         }
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

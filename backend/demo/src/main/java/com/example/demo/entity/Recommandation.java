@@ -92,6 +92,14 @@ public class Recommandation {
     @Column(name = "resources_explanation", columnDefinition = "TEXT")
     private String resourcesExplanation;
 
+    /** Visuels statiques (images + mind maps) — JSON sérialisé : [{type,tag,title,src,...}] */
+    @Column(name = "visuals", columnDefinition = "TEXT")
+    private String visuals;
+
+    /** Explication de la section visuels */
+    @Column(name = "visuals_explanation", columnDefinition = "TEXT")
+    private String visualsExplanation;
+
     /** Message d'encouragement */
     @Column(name = "encouragement", columnDefinition = "TEXT")
     private String encouragement;
@@ -162,6 +170,12 @@ public class Recommandation {
 
     public String getResourcesExplanation() { return resourcesExplanation; }
     public void setResourcesExplanation(String resourcesExplanation) { this.resourcesExplanation = resourcesExplanation; }
+
+    public String getVisuals() { return visuals; }
+    public void setVisuals(String visuals) { this.visuals = visuals; }
+
+    public String getVisualsExplanation() { return visualsExplanation; }
+    public void setVisualsExplanation(String visualsExplanation) { this.visualsExplanation = visualsExplanation; }
 
     public String getEncouragement() { return encouragement; }
     public void setEncouragement(String encouragement) { this.encouragement = encouragement; }

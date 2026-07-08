@@ -203,7 +203,12 @@ export default function ChatbotButton({ accentColor = '#06b6d4', position = {} }
 
       {/* FAB button */}
       <button
-        onClick={() => dispatch({ type: state.open ? 'CLOSE' : 'OPEN' })}
+        onClick={() => {
+          if (!state.open) {
+            window.dispatchEvent(new CustomEvent('cyberbot:open'));
+          }
+          dispatch({ type: state.open ? 'CLOSE' : 'OPEN' });
+        }}
         style={{
           position:'fixed', bottom:pos.bottom, right:pos.right,
           width:52, height:52, borderRadius:'50%', border:'none', cursor:'pointer',
@@ -355,6 +360,29 @@ export default function ChatbotButton({ accentColor = '#06b6d4', position = {} }
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -9,6 +9,9 @@ import { getLevelRoute, detectLevel } from '../utils/levelRoute';
 import { getUserFromToken, getIdFromToken } from '../utils/token';
 import { useNavigate } from 'react-router-dom';
 import { saveScore, saveAnswers, updateUserLevel } from '../services/QuizService';
+import { useQuizGuard } from '../hooks/useQuizGuard';
+import QuizBlockedOverlay from '../components/QuizBlockedOverlay';
+import api from '../api/axios';
 
 const QUIZ_DURATION = 120;
 
@@ -156,8 +159,25 @@ export default function QuizKids() {
   const [saved, setSaved] = useState(false);
   const [showReco, setShowReco] = useState(false);
 
+  // ── Anti-triche ──────────────────────────────────────────────
+  const [blocked, setBlocked] = useState(false);
+  const [blockReason, setBlockReason] = useState(null);
+
   const intervalRef = useRef(null);
   const navigate = useNavigate();
+
+  // Actif uniquement pendant la phase quiz et si non bloqué
+  useQuizGuard(
+    phase === 'quiz' && !blocked,
+    (reason) => {
+      setBlockReason(reason);
+      setBlocked(true);
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    }
+  );
+
+  // Bloquer l'overlay avant tout autre rendu si bloqué
+  if (blocked) return <QuizBlockedOverlay reason={blockReason} />;
 
   // Auth guard
   useEffect(() => {
@@ -207,6 +227,21 @@ export default function QuizKids() {
         }));
         await saveAnswers({ userId, answers: answersToSave });
         setSaved(true);
+
+        // ── Blocage automatique si score < 50% (niveau DÉBUTANT) ────────────
+        if (pct < 50) {
+          try {
+            await api.post('/api/users/auto-block', { reason: 'QUIZ_FAILED_DEBUTANT' });
+            // Le compte est bloqué en BDD (actif=false, niveau=DEBUTANT).
+            // L'utilisateur voit son résultat normalement.
+            // S'il essaie de se connecter après, le backend refusera avec :
+            // "Votre compte est suspendu. Contactez l'administrateur."
+          } catch (blockErr) {
+            console.error('Erreur blocage automatique:', blockErr.message);
+          }
+        }
+        // ────────────────────────────────────────────────────────────────────
+
       } catch (err) {
         console.error('Erreur sauvegarde:', err.message);
       } finally {
@@ -443,11 +478,6 @@ export default function QuizKids() {
                 onClose={() => navigate(getLevelRoute(getUserFromToken()?.role ?? 'ENFANT'))}
               />
             )}
-            {!showReco && (
-              <button onClick={() => setShowReco(true)} className="cbtn-kids" style={{ padding: '14px 32px', fontSize: '1rem', marginTop: 16 }}>
-                📊 Voir mon bilan cyber !
-              </button>
-            )}
             <div className="nunito" style={{ fontSize: 12, color: "#94a3b8", fontWeight: 700, marginBottom: 14, marginTop: 10 }}>
               Tu vas accéder au niveau adapté à tes compétences.
             </div>
@@ -475,17 +505,24 @@ export default function QuizKids() {
             </button>
           </div>
 
-          <button
-            onClick={() => { setPhase("start"); setCurrent(0); setAnswers({}); setSelected(null); setTimeLeft(QUIZ_DURATION); setSaved(false); }}
-            style={{ width: "100%", padding: "11px", background: "transparent", border: "2px solid #e2e8f0", borderRadius: 50, fontSize: 13, color: "#94a3b8", fontWeight: 700, transition: "all .2s" }}
-            onMouseEnter={e => e.currentTarget.style.borderColor = "#cbd5e1"}
-            onMouseLeave={e => e.currentTarget.style.borderColor = "#e2e8f0"}
-          >
-            🔄 Refaire le quiz
-          </button>
+
         </div>
       </div>
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

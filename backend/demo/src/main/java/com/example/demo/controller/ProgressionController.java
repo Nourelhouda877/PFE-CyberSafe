@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.entity.Score;
 import com.example.demo.entity.Session;
 import com.example.demo.entity.User;
 import com.example.demo.entity.UserAnswer;
@@ -109,19 +110,13 @@ public class ProgressionController {
     /**
      * GET /api/sessions/pro/progression
      *
-     * ✅ FIX : Le déblocage utilise user.niveau (BDD) comme source de vérité principale.
+     * Règle d'unlock : user.niveau en BDD est la source de vérité pour le déblocage.
+     * Si user.niveau = INTERMEDIAIRE → Débutant forcément réussi → INTERMEDIAIRE unlocked.
+     * Si user.niveau = EXPERT        → Intermédiaire forcément réussi → EXPERT unlocked.
      *
-     * Problème précédent :
-     *   - L'unlock était calculé uniquement depuis completed (qui exige finalQuizPassed).
-     *   - Si le label du quiz final ne matchait pas exactement → finalQuizPassed = false
-     *     même après un 80% → INTERMEDIAIRE restait verrouillé.
-     *   - user.niveau en BDD était déjà INTERMEDIAIRE (mis à jour par completeLevelAndAdvance)
-     *     mais la carte ignorait cette info.
-     *
-     * Nouvelle logique :
-     *   - unlocked[INTERMEDIAIRE] = debCompleted || userNiveau >= INTERMEDIAIRE
-     *   - unlocked[EXPERT]        = interCompleted || userNiveau == EXPERT
-     *   - Les deux sources (score+sessions ET niveau BDD) sont combinées en OR.
+     * La valeur "completed" affichée sur la carte reste calculée par ProLevelProgressionService
+     * (sessions + quiz final) et n'est PAS forcée depuis user.niveau, sauf pour les niveaux
+     * STRICTEMENT inférieurs au niveau BDD actuel (preuve irréfutable de complétion).
      */
     @GetMapping("/pro/progression")
     public ResponseEntity<?> getProLevelProgression(Authentication authentication) {
@@ -133,30 +128,13 @@ public class ProgressionController {
         if (user == null)
             return ResponseEntity.status(404).body(new ApiResponse(false, "Utilisateur non trouvé"));
 
-        // Niveau BDD de l'utilisateur — source de vérité pour le déblocage
         String userNiveauStr = user.getNiveau() != null ? user.getNiveau().name() : "DEBUTANT";
         boolean userIsInterOrAbove = user.getNiveau() == Niveau.INTERMEDIAIRE || user.getNiveau() == Niveau.EXPERT;
         boolean userIsExpert       = user.getNiveau() == Niveau.EXPERT;
 
         try {
-            // ═══════════════ DEBUG TEMPORAIRE ═══════════════
-            List<Session> allSessions = sessionRepository.findAll();
-            System.out.println("=== DEBUG TOTAL SESSIONS EN BASE: " + allSessions.size());
-            for (Session s : allSessions.subList(0, Math.min(5, allSessions.size()))) {
-                System.out.println("  Session id=" + s.getId() + " niveau=" + s.getNiveau() + " profil=" + s.getProfil());
-            }
-            List<Session> proDebSessions = sessionRepository.findByProfilAndNiveauOrderByOrdre(
-                com.example.demo.enums.Profil.PROFESSIONNEL, com.example.demo.enums.Niveau.DEBUTANT);
-            System.out.println("=== DEBUG findByProfilAndNiveauOrderByOrdre DEBUTANT/PRO: " + proDebSessions.size());
-            List<com.example.demo.entity.Score> userScores = scoreRepository.findByUserId(user.getId());
-            System.out.println("=== DEBUG SCORES USER " + user.getId() + ": " + userScores.size());
-            for (com.example.demo.entity.Score sc : userScores.subList(0, Math.min(5, userScores.size()))) {
-                System.out.println("  Score id=" + sc.getId() + " sessionId=" + sc.getSessionId() + " label=" + sc.getLabel());
-            }
-            // ═══════════════ FIN DEBUG ═══════════════
             Map<String, Object> progression = progressionService.getUserLevelProgression(user.getId());
 
-            // Récupérer completed calculé par le service
             @SuppressWarnings("unchecked")
             Map<String, Object> debData   = (Map<String, Object>) progression.get("DEBUTANT");
             @SuppressWarnings("unchecked")
@@ -165,31 +143,42 @@ public class ProgressionController {
             boolean debCompleted   = debData   != null && Boolean.TRUE.equals(debData.get("completed"));
             boolean interCompleted = interData != null && Boolean.TRUE.equals(interData.get("completed"));
 
-            // ✅ FIX PRINCIPAL : unlocked = completed (scores) OR user.niveau (BDD)
-            // Les deux sources sont combinées → si l'une dit "débloqué", c'est débloqué.
+            // user.niveau BDD = preuve que les niveaux précédents sont complétés.
+            // On force completed=true UNIQUEMENT pour les niveaux INFÉRIEURS au niveau BDD,
+            // sans toucher au niveau actuel (dont completed doit rester calculé par le service).
+            if (userIsInterOrAbove && !debCompleted && debData != null) {
+                debData.put("completed",  true);
+                debData.put("percentage", 100);
+                debCompleted = true;
+            }
+            if (userIsExpert && !interCompleted && interData != null) {
+                interData.put("completed",  true);
+                interData.put("percentage", 100);
+                interCompleted = true;
+            }
+
+            // unlocked : niveau précédent completed OU user.niveau BDD le prouve
             Map<String, Boolean> unlocked = new java.util.HashMap<>();
             unlocked.put("DEBUTANT",      true);
             unlocked.put("INTERMEDIAIRE", debCompleted   || userIsInterOrAbove);
             unlocked.put("EXPERT",        interCompleted || userIsExpert);
             progression.put("unlocked", unlocked);
 
-            // currentLevel cohérent avec unlocked
-            String currentLevel;
-            if (interCompleted || userIsExpert) currentLevel = "EXPERT";
-            else if (debCompleted || userIsInterOrAbove) currentLevel = "INTERMEDIAIRE";
-            else currentLevel = "DEBUTANT";
+            // currentLevel = niveau BDD (source de vérité)
+            String currentLevel = userNiveauStr; // déjà DEBUTANT/INTERMEDIAIRE/EXPERT
+            // Si le service calcule un niveau plus avancé (cas rare), on le respecte
+            if (interCompleted && !userIsExpert)    currentLevel = "EXPERT";
+            else if (debCompleted && !userIsInterOrAbove && !userIsExpert) currentLevel = "INTERMEDIAIRE";
             progression.put("currentLevel", currentLevel);
-
-            // Toujours exposer userNiveau pour que le frontend puisse l'utiliser en fallback
-            progression.put("userNiveau", userNiveauStr);
+            progression.put("userNiveau",   userNiveauStr);
 
             return ResponseEntity.ok(progression);
 
         } catch (Exception e) {
-            // Fallback minimal mais correct — toujours basé sur user.niveau en BDD
+            // Fallback basé sur user.niveau BDD
             Map<String, Object> fallback = new java.util.HashMap<>();
-            fallback.put("userNiveau",    userNiveauStr);
-            fallback.put("currentLevel",  userNiveauStr);
+            fallback.put("userNiveau",   userNiveauStr);
+            fallback.put("currentLevel", userNiveauStr);
 
             Map<String, Boolean> unlocked = new java.util.HashMap<>();
             unlocked.put("DEBUTANT",      true);
@@ -197,17 +186,13 @@ public class ProgressionController {
             unlocked.put("EXPERT",        userIsExpert);
             fallback.put("unlocked", unlocked);
 
-            // Données minimales par niveau pour éviter NullPointerException côté frontend
             for (String niv : new String[]{"DEBUTANT", "INTERMEDIAIRE", "EXPERT"}) {
                 Map<String, Object> lvl = new java.util.HashMap<>();
-                lvl.put("answered", 0);
-                lvl.put("total", 0);
-                lvl.put("completed", false);
-                lvl.put("percentage", 0);
+                lvl.put("answered", 0); lvl.put("total", 0);
+                lvl.put("completed", false); lvl.put("percentage", 0);
                 lvl.put("finalQuizDone", false);
                 fallback.put(niv, lvl);
             }
-
             return ResponseEntity.ok(fallback);
         }
     }
@@ -259,6 +244,7 @@ public class ProgressionController {
     @PostMapping("/pro/level-complete/{niveau}")
     public ResponseEntity<?> completeLevelAndAdvance(
             @PathVariable String niveau,
+            @RequestBody(required = false) Map<String, Object> body,
             Authentication authentication) {
 
         if (authentication == null || authentication.getName() == null)
@@ -272,8 +258,45 @@ public class ProgressionController {
         try {
             Niveau niveauEnum = Niveau.valueOf(niveau.toUpperCase());
 
-            // ✅ Vérifier que le quiz final de ce niveau a bien été réussi avec score ≥ 70%
-            boolean quizPassed = hasPassed70(user.getId(), niveauEnum);
+            // ── Vérifier le quiz final ─────────────────────────────────────────────
+            // Priorité 1 : score fourni directement dans le body (évite toute race condition)
+            // Priorité 2 : recherche en BDD via hasPassed70()
+            boolean quizPassed = false;
+
+            if (body != null && body.containsKey("score")) {
+                try {
+                    double scoreVal = ((Number) body.get("score")).doubleValue();
+                    if (scoreVal >= 70) {
+                        quizPassed = true;
+                        // Sauvegarder également en BDD pour historique
+                        try {
+                            String label = body.containsKey("label") ? (String) body.get("label")
+                                : "Quiz Final Niveau " + (niveauEnum == Niveau.DEBUTANT ? "Débutant"
+                                    : niveauEnum == Niveau.INTERMEDIAIRE ? "Intermédiaire" : "Expert");
+                            Score s = new Score();
+                            s.setUser(user);
+                            s.setScore(scoreVal);
+                            s.setLabel(label);
+                            s.setDatePassage(java.time.LocalDateTime.now());
+                            scoreRepository.save(s);
+                            System.out.println("[level-complete] Score " + scoreVal + "% sauvegardé pour " + email + " niveau " + niveauEnum);
+                        } catch (Exception scoreEx) {
+                            System.err.println("[level-complete] Score non sauvegardé (non bloquant): " + scoreEx.getMessage());
+                        }
+                    } else {
+                        return ResponseEntity.status(403).body(new ApiResponse(false,
+                            "Le quiz final doit être réussi avec un score ≥ 70%. Score reçu : " + scoreVal + "%"));
+                    }
+                } catch (Exception e) {
+                    System.err.println("[level-complete] Impossible de lire le score du body: " + e.getMessage());
+                }
+            }
+
+            // Si pas de score dans le body, vérifier en BDD
+            if (!quizPassed) {
+                quizPassed = hasPassed70(user.getId(), niveauEnum);
+            }
+
             if (!quizPassed) {
                 return ResponseEntity.status(403).body(new ApiResponse(false,
                     "Le niveau " + niveauEnum.name() + " n'est pas débloqué : "
@@ -296,14 +319,26 @@ public class ProgressionController {
                 ));
             }
 
-            // Passer au niveau suivant en BDD seulement si pas déjà à ce niveau ou au-delà
-            boolean alreadyAdvanced = user.getNiveau() != null &&
-                (user.getNiveau() == nextLevel ||
-                 (user.getNiveau() == Niveau.EXPERT && nextLevel == Niveau.INTERMEDIAIRE));
-            if (!alreadyAdvanced) {
-                user.setNiveau(nextLevel);
-                userRepository.save(user);
+            // Passer au niveau suivant en BDD (toujours, même si déjà à ce niveau — idempotent)
+            user.setNiveau(nextLevel);
+
+            // ── Enregistrer les XP du niveau complété ─────────────────────────────
+            // Le body peut contenir "xp" (calculé par le frontend via computeXP)
+            if (body != null && body.containsKey("xp")) {
+                try {
+                    int xpEarned = ((Number) body.get("xp")).intValue();
+                    if (xpEarned > 0) {
+                        user.addXp(xpEarned);
+                        System.out.println("[level-complete] +" + xpEarned + " XP pour " + email
+                            + " (niveau " + niveauEnum + ") → total=" + user.getNbXp());
+                    }
+                } catch (Exception xpEx) {
+                    System.err.println("[level-complete] XP non enregistrés (non bloquant): " + xpEx.getMessage());
+                }
             }
+
+            userRepository.save(user);
+            System.out.println("[level-complete] ✅ Niveau BDD mis à jour : " + email + " → " + nextLevel.name());
 
             String newToken = jwtUtil.generateToken(user);
 
@@ -331,13 +366,26 @@ public class ProgressionController {
      *   ProDashboardCore.jsx         → "Quiz Final Niveau Débutant"
      */
     private boolean hasPassed70(Long userId, Niveau niveau) {
-        List<String> keywords = switch (niveau) {
-            case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
-            case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
-            case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
+        // ✅ Méthode 1 : via QuizType.FINAL (la plus fiable — filtre par type de quiz)
+        try {
+            List<Score> finalScores = scoreRepository.findFinalQuizScores(
+                userId, niveau, com.example.demo.enums.Profil.PROFESSIONNEL);
+            if (finalScores != null && !finalScores.isEmpty()) return true;
+        } catch (Exception ignored) {}
+
+        // ✅ Méthode 2 : via label exact du quiz final (utilisé par les dashboards)
+        // Label exact : "Quiz Final — Niveau Intermédiaire", "Quiz Final — Pro Débutant", etc.
+        List<String> exactLabels = switch (niveau) {
+            case DEBUTANT      -> java.util.List.of("Quiz Final — Pro Débutant", "Quiz Final Niveau Débutant");
+            case INTERMEDIAIRE -> java.util.List.of("Quiz Final — Niveau Intermédiaire", "Quiz Final Niveau Intermédiaire");
+            case EXPERT, PRO   -> java.util.List.of("Quiz Final — Niveau Expert", "Quiz Final Niveau Expert", "Quiz Final Expert");
         };
-        return keywords.stream()
-            .anyMatch(kw -> scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, kw));
+        for (String lbl : exactLabels) {
+            try {
+                if (scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, lbl)) return true;
+            } catch (Exception ignored) {}
+        }
+        return false;
     }
 
     /**
@@ -389,16 +437,23 @@ public class ProgressionController {
 
     private boolean isFinalQuizDoneForLevel(Long userId, Niveau niveau) {
         try {
-            List<String> keywords = switch (niveau) {
-                case DEBUTANT      -> java.util.List.of("Pro Débutant", "Niveau Débutant", "Débutant");
-                case INTERMEDIAIRE -> java.util.List.of("Niveau Intermédiaire", "Pro Interm", "Intermédiaire");
-                case EXPERT        -> java.util.List.of("Niveau Expert", "Pro Expert", "Expert");
+            // Méthode 1 : via QuizType.FINAL
+            List<Score> finalScores = scoreRepository.findFinalQuizScores(
+                userId, niveau, com.example.demo.enums.Profil.PROFESSIONNEL);
+            if (finalScores != null && !finalScores.isEmpty()) return true;
+        } catch (Exception ignored) {}
+        try {
+            // Méthode 2 : labels exacts utilisés par les dashboards
+            List<String> exactLabels = switch (niveau) {
+                case DEBUTANT      -> java.util.List.of("Quiz Final — Pro Débutant", "Quiz Final Niveau Débutant");
+                case INTERMEDIAIRE -> java.util.List.of("Quiz Final — Niveau Intermédiaire", "Quiz Final Niveau Intermédiaire");
+                case EXPERT, PRO   -> java.util.List.of("Quiz Final — Niveau Expert", "Quiz Final Niveau Expert", "Quiz Final Expert");
             };
-            return keywords.stream()
-                .anyMatch(kw -> scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, kw));
-        } catch (Exception e) {
-            return false;
-        }
+            for (String lbl : exactLabels) {
+                if (scoreRepository.existsPassingScoreByUserIdAndLabelContaining(userId, lbl)) return true;
+            }
+        } catch (Exception e) {}
+        return false;
     }
 
     @SuppressWarnings("unchecked")
@@ -435,6 +490,719 @@ public class ProgressionController {
         return null;
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

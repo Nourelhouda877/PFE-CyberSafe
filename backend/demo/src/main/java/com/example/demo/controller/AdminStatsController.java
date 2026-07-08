@@ -1,11 +1,21 @@
 package com.example.demo.controller;
 
-import com.example.demo.repository.*;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.demo.repository.CoursRepository;
+import com.example.demo.repository.QuestionRepository;
+import com.example.demo.repository.QuizRepository;
+import com.example.demo.repository.ScoreRepository;
+import com.example.demo.repository.SessionRepository;
+import com.example.demo.repository.UserRepository;
 
 @RestController
 @RequestMapping("/api/admin/stats")
@@ -69,6 +79,8 @@ public class AdminStatsController {
             m.put("profession",u.getProfession()!= null ? u.getProfession(): "");
             m.put("provider",  u.getProvider()  != null ? u.getProvider()  : "LOCAL");
             m.put("dateCrea",  u.getDateCrea()  != null ? u.getDateCrea().toString() : "");
+            m.put("actif",        u.getActif()        != null ? u.getActif()        : true);
+            m.put("blockedUntil", u.getBlockedUntil() != null ? u.getBlockedUntil().toString() : null);
             return m;
         }).toList());
     }
@@ -187,6 +199,32 @@ public class AdminStatsController {
             m.put("scoreMoyen",    r[7] != null ? Math.round(((Number)r[7]).doubleValue()*10.0)/10.0 : 0.0);
             return m;
         }).toList());
+    }
+
+    // GET /api/admin/stats/users/age-moyen-enfants
+    @GetMapping("/users/age-moyen-enfants")
+    public ResponseEntity<Map<String, Object>> getAgeMoyenEnfants() {
+        Double avg = userRepository.findAvgAgeEnfants();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ageMoyen", avg != null ? Math.round(avg * 10.0) / 10.0 : null);
+        return ResponseEntity.ok(result);
+    }
+
+    // GET /api/admin/stats/users/top-professions
+    @GetMapping("/users/top-professions")
+    public ResponseEntity<?> getTopProfessions() {
+        return ResponseEntity.ok(
+            userRepository.findTopProfessions().stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                    u -> u.getProfession() != null ? u.getProfession() : "Autre",
+                    java.util.stream.Collectors.counting()
+                ))
+                .entrySet().stream()
+                .sorted(java.util.Map.Entry.<String, Long>comparingByValue().reversed())
+                .limit(8)
+                .map(e -> Map.of("profession", e.getKey(), "count", e.getValue()))
+                .toList()
+        );
     }
 
     // ══════════════════════════════════════════════

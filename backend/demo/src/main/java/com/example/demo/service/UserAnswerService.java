@@ -72,6 +72,20 @@ public class UserAnswerService {
         return userAnswerRepository.findByUserId(userId);
     }
 
+    /**
+     * ✅ Retourne les courseTitles consultés par l'utilisateur.
+     * Les consultations sont stockées avec selectedOption = "CONSULTATION|<courseTitle>"
+     * Cette méthode extrait uniquement le titre (partie après le pipe).
+     */
+    public List<String> getConsultedCourseTitlesByUser(Long userId) {
+        return userAnswerRepository.findConsultationsByUserId(userId)
+                .stream()
+                .map(s -> s.startsWith("CONSULTATION|") ? s.substring("CONSULTATION|".length()) : s)
+                .filter(s -> !s.isBlank())
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
     // ── Récupérer une réponse spécifique ──
     public Optional<UserAnswer> getAnswerByUserAndQuestion(Long userId, Long questionId) {
         return userAnswerRepository.findByUserIdAndQuestionId(userId, questionId);

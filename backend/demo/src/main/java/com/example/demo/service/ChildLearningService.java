@@ -246,16 +246,16 @@ for (AnswerDTO answerDTO : answers) {
         double percentage = ((double) correctCount / total) * 100;
 
         // ✅ 5. Level logic
+        // ⚠️ IMPORTANT: Le niveau NE DOIT PAS être modifié ici.
+        // La montée de niveau est conditionnelle à :
+        //   (a) toutes les sessions du niveau terminées
+        //   (b) quiz FINAL réussi avec score ≥ 70%
+        // Ces deux conditions sont vérifiées côté backend dans POST /api/users/level
+        // (UserController.updateLevel) qui est appelé par le frontend uniquement après
+        // que le quiz final est validé et que toutes les sessions sont complètes.
+        // Modifier le niveau ici provoquerait une montée automatique à chaque quiz de session.
         Niveau oldNiveau = user.getNiveau();
-        Niveau newNiveau = oldNiveau;
-
-        if (oldNiveau == Niveau.DEBUTANT && percentage >= 70)
-            newNiveau = Niveau.INTERMEDIAIRE;
-        else if (oldNiveau == Niveau.INTERMEDIAIRE && percentage >= 80)
-            newNiveau = Niveau.EXPERT;
-
-        user.setNiveau(newNiveau);
-        userRepository.save(user);
+        Niveau newNiveau = oldNiveau; // jamais modifié ici — lecture seule
 
         // ✅ 6. Save score
         Score score = new Score();

@@ -17,7 +17,7 @@ import com.example.demo.repository.UserRepository;
 @Service
 public class NotificationService {
 
-    private static final int MAX_NOTIFICATIONS = 10; // max visible par user
+    // MAX_NOTIFICATIONS supprimé — toutes les notifications sont affichées
     private static final int DEDUP_MINUTES = 60;     // fenêtre de déduplication (1h)
 
     private final NotificationRepository notificationRepository;
@@ -29,20 +29,18 @@ public class NotificationService {
         this.userRepository = userRepository;
     }
 
-    // ── Get notifications (normales uniquement, max 10) ───────────
+    // ── Get notifications (normales uniquement, TOUTES) ───────────
     public List<NotificationDTO> getNotificationsForUser(Long userId) {
         return notificationRepository
                 .findByUserIdOrderByCreatedAtDesc(userId)
                 .stream()
-                .limit(MAX_NOTIFICATIONS)
                 .map(this::toDTO)
                 .collect(Collectors.toList());
     }
 
-    // ── Compte non-lus (max 10 pour éviter badge > 10) ───────────
+    // ── Compte non-lus (réel, sans plafond) ─────────────────────
     public long countUnread(Long userId) {
-        long count = notificationRepository.countByUserIdAndIsRead(userId, false);
-        return Math.min(count, MAX_NOTIFICATIONS); // jamais > 10
+        return notificationRepository.countByUserIdAndIsRead(userId, false);
     }
 
     // ── Créer notification avec déduplication + nettoyage auto ────
@@ -65,14 +63,7 @@ public class NotificationService {
                     .orElse(null);
         }
 
-        // Nettoyer: garder seulement les 9 dernières avant d'en ajouter une
-        List<Notification> all = notificationRepository.findAllNormalByUserId(userId);
-        if (all.size() >= MAX_NOTIFICATIONS) {
-            // Supprimer les plus anciennes (garder MAX-1)
-            List<Notification> toDelete = all.subList(MAX_NOTIFICATIONS - 1, all.size());
-            notificationRepository.deleteAll(toDelete);
-        }
-
+        // Pas de nettoyage automatique — toutes les notifications sont conservées
         Notification n = new Notification(user, icon, message, type);
         Notification saved = notificationRepository.save(n);
         return toDTO(saved);
@@ -100,6 +91,12 @@ public class NotificationService {
                 notificationRepository.delete(n);
             }
         });
+    }
+
+    // ── Supprimer TOUTES les notifications normales d'un user ─────
+    @Transactional
+    public void deleteAllNotifications(Long userId) {
+        notificationRepository.deleteAllNormalByUserId(userId);
     }
 
     // ── GET état progression d'un niveau ─────────────────────────
@@ -144,10 +141,5 @@ public class NotificationService {
                 n.getIsRead(),
                 n.getCreatedAt()
         );
-    }
-
-    public void deleteAllForUser(Long userId) {
-        List<Notification> all = notificationRepository.findAllNormalByUserId(userId);
-        notificationRepository.deleteAll(all);
     }
 }

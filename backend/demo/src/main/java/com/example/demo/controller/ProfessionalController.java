@@ -84,16 +84,9 @@ public class ProfessionalController {
         com.example.demo.entity.User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) return ResponseEntity.status(404).body(new ApiResponse(false, "User not found"));
 
-        int score = request.getScore() != null ? request.getScore() : 0;
-        // reuse the same threshold logic from QuizController
-        com.example.demo.enums.Niveau niveau;
-        if (score < 50) niveau = com.example.demo.enums.Niveau.DEBUTANT;
-        else if (score <= 80) niveau = com.example.demo.enums.Niveau.INTERMEDIAIRE;
-        else niveau = com.example.demo.enums.Niveau.EXPERT;
-
-        user.setNiveau(niveau);
-        userRepository.save(user);
-
-        return ResponseEntity.ok(new ApiResponse(true, "Niveau mis à jour: " + niveau.name()));
+        // Cet endpoint ne modifie plus le niveau utilisateur.
+        // Le niveau PRO est uniquement changé via POST /api/sessions/pro/level-complete/{niveau}
+        // après validation du quiz final avec score >= 70%.
+        return ResponseEntity.ok(new ApiResponse(true, "Score reçu."));
     }
 }

@@ -8,6 +8,9 @@ import AIRecommendationsModal from '../components/AIRecommendationsModal';
 import RecommendationsHistoryModal from '../components/RecommendationsHistoryModal';
 import useRecommendationOnce from '../hooks/useRecommendationOnce';
 import ChatbotButton from '../components/CyberBot/chatbotButton';
+import { useQuizGuard } from '../hooks/useQuizGuard';
+import QuizBlockedOverlay from '../components/QuizBlockedOverlay';
+import useNotifications from '../hooks/useNotifications';
 
 // Convertit les réponses du format Pro (index d'option) en QuestionResult pour l'IA
 function buildProQuestionResults(answersObj, questions) {
@@ -392,21 +395,37 @@ function ErrorScreen({ onRetry }) {
    PROFILE MODAL
 ══════════════════════════════════════════════════════════════════════════════ */
 function ProfileModal({ user, userId, onSave, onClose }) {
-  const [form, setForm] = useState({ nom:user.nom||"", email:user.email||"", profession:user.profession||"" });
+  const [form, setForm] = useState({ prenom: user.prenom||"", nom: user.nom||"", email: user.email||"", profession: user.profession||"" });
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
-  const set = (k,v) => setForm(f=>({...f,[k]:v}));
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  useEffect(() => {
+    api.get("/api/users/me")
+      .then(res => {
+        const d = res.data;
+        setForm({
+          prenom: d.prenom || user.prenom || "",
+          nom: d.nom || user.nom || "",
+          email: d.email || user.email || "",
+          profession: d.profession || user.profession || "",
+        });
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
 
   const handleSave = async () => {
-    if (!form.nom.trim() || !form.email.trim()) {
-      setError("Nom et email sont requis."); return;
-    }
+    if (!form.nom.trim() || !form.email.trim()) { setError("Nom et email sont requis."); return; }
     if (!userId) { setError("Utilisateur non identifié. Veuillez vous reconnecter."); return; }
     setSaving(true); setError(null);
     try {
       const updated = await updateUserProfile(userId, {
-        nom: form.nom.trim(), email: form.email.trim(),
+        prenom: form.prenom.trim(),
+        nom: form.nom.trim(),
+        email: form.email.trim(),
         profession: form.profession.trim(),
       });
       setSuccess(true);
@@ -416,29 +435,42 @@ function ProfileModal({ user, userId, onSave, onClose }) {
     } finally { setSaving(false); }
   };
 
+  const initials = form.prenom
+    ? (form.prenom[0] + (form.nom ? form.nom[0] : "")).toUpperCase()
+    : form.nom ? form.nom.slice(0,2).toUpperCase()
+    : form.email?.slice(0,2).toUpperCase() || "SC";
+
   return (
-    <div className="modal-bg" onClick={e=>e.target===e.currentTarget&&onClose()}>
-      <div className="as" style={{ width:"100%", maxWidth:460, margin:"0 16px", background:"var(--surface)", border:"1px solid var(--border2)", borderRadius:16, padding:"28px 30px" }}>
-        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:24 }}>
+    <div className="modal-bg" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="as" style={{ width:"100%", maxWidth:480, margin:"0 16px", background:"var(--surface)", border:"1px solid var(--border2)", borderRadius:16, padding:"28px 30px" }}>
+        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:20 }}>
           <div style={{ display:"flex", alignItems:"center", gap:10 }}>
             <div style={{ width:28, height:28, borderRadius:8, background:"rgba(34,211,238,0.12)", border:"1px solid rgba(34,211,238,0.2)", display:"flex", alignItems:"center", justifyContent:"center" }}>{Ic.user("var(--accent)",14)}</div>
             <span style={{ fontSize:15, fontWeight:600, color:"var(--text)" }}>Mon Profil</span>
           </div>
           <button className="btn btn-subtle btn-xs" style={{ borderRadius:"50%", padding:"6px" }} onClick={onClose}>{Ic.xmark("var(--text2)")}</button>
         </div>
-        <div style={{ textAlign:"center", marginBottom:24 }}>
-          <div style={{ width:76, height:76, borderRadius:"50%", background:"linear-gradient(135deg,var(--accent),var(--accent2))", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 8px", boxShadow:"0 0 24px rgba(34,211,238,0.2)" }}>{Ic.user("var(--bg)",32)}</div>
-          <div style={{ fontSize:11, color:"var(--text3)", fontWeight:500 }}>Avatar auto-généré</div>
+        <div style={{ textAlign:"center", marginBottom:20 }}>
+          <div style={{ width:72, height:72, borderRadius:"50%", background:"linear-gradient(135deg,var(--accent),var(--accent2))", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 8px", fontSize:24, fontWeight:700, color:"#060810" }}>{initials}</div>
+          <div style={{ fontSize:13, fontWeight:600, color:"var(--text)" }}>{[form.prenom,form.nom].filter(Boolean).join(" ")||"Professionnel"}</div>
+          <div style={{ fontSize:11, color:"var(--text3)" }}>{form.email}</div>
         </div>
-        <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
-          <div><label className="inp-label">Nom *</label><input className="inp" placeholder="Votre nom" value={form.nom} onChange={e=>set("nom",e.target.value)} /></div>
-          <div><label className="inp-label">Email *</label><input className="inp" type="email" placeholder="Votre email" value={form.email} onChange={e=>set("email",e.target.value)} /></div>
-          <div><label className="inp-label">Profession / Classe</label><input className="inp" placeholder="Ex: Développeur, Analyste SOC..." value={form.profession} onChange={e=>set("profession",e.target.value)} /></div>
-        </div>
+        {loading ? (
+          <div style={{ textAlign:"center", padding:"16px 0", color:"var(--text3)", fontSize:13 }}>Chargement des données…</div>
+        ) : (
+          <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+              <div><label className="inp-label">Prénom</label><input className="inp" placeholder="Votre prénom" value={form.prenom} onChange={e=>set("prenom",e.target.value)} /></div>
+              <div><label className="inp-label">Nom *</label><input className="inp" placeholder="Votre nom" value={form.nom} onChange={e=>set("nom",e.target.value)} /></div>
+            </div>
+            <div><label className="inp-label">Email *</label><input className="inp" type="email" placeholder="Votre email" value={form.email} onChange={e=>set("email",e.target.value)} /></div>
+            <div><label className="inp-label">Profession</label><input className="inp" placeholder="Ex: Développeur, Analyste SOC..." value={form.profession} onChange={e=>set("profession",e.target.value)} /></div>
+          </div>
+        )}
         {error && <div style={{ marginTop:12, padding:"10px 14px", borderRadius:8, background:"rgba(248,113,113,.08)", border:"1px solid rgba(248,113,113,.2)", fontSize:12, color:"#f87171" }}>⚠️ {error}</div>}
         {success && <div style={{ marginTop:12, padding:"10px 14px", borderRadius:8, background:"rgba(52,211,153,.08)", border:"1px solid rgba(52,211,153,.22)", fontSize:12, color:"#34d399" }}>✓ Profil mis à jour avec succès !</div>}
-        <div style={{ display:"flex", gap:10, marginTop:22 }}>
-          <button className="btn btn-primary btn-lg" style={{ flex:1, justifyContent:"center" }} onClick={handleSave} disabled={saving||success}>
+        <div style={{ display:"flex", gap:10, marginTop:20 }}>
+          <button className="btn btn-primary btn-lg" style={{ flex:1, justifyContent:"center" }} onClick={handleSave} disabled={saving||success||loading}>
             {saving ? "Enregistrement…" : success ? "✓ Sauvegardé !" : <>{Ic.shield("var(--bg)",14)} Sauvegarder</>}
           </button>
           <button className="btn btn-ghost btn-lg" onClick={onClose} disabled={saving}>Annuler</button>
@@ -513,15 +545,25 @@ function NotifBell({ notifications, readIds, onMarkRead, onMarkAllRead }) {
   }, []);
   return (
     <div style={{ position:"relative" }} ref={ref}>
-      <button onClick={()=>setOpen(o=>!o)} style={{ width:36, height:36, borderRadius:8, cursor:"pointer", background:unread?"rgba(251,191,36,0.08)":"rgba(255,255,255,0.04)", border:`1px solid ${unread?"rgba(251,191,36,0.28)":"rgba(255,255,255,0.10)"}`, display:"flex", alignItems:"center", justifyContent:"center", position:"relative", transition:"all .15s" }}>
-        {Ic.bell(unread?"#fbbf24":"var(--text2)")}
+      <button onClick={()=>setOpen(o=>!o)} style={{ width:36, height:36, borderRadius:8, cursor:"pointer", background:unread?"rgba(251,191,36,0.08)":"rgba(255,255,255,0.04)", border:`1px solid ${unread?"rgba(251,191,36,0.28)":"rgba(255,255,255,0.10)"}`, display:"flex", alignItems:"center", justifyContent:"center", position:"relative", transition:"all .15s", color:unread?"#fbbf24":"var(--text2)" }}>
+        {unread ? (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{display:"block",flexShrink:0}}>
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+        ) : (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text2)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{display:"block",flexShrink:0}}>
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+        )}
         {unread>0&&<span style={{ position:"absolute", top:-5, right:-5, minWidth:17, height:17, borderRadius:99, background:"linear-gradient(135deg,#ef4444,#f87171)", fontSize:9, fontWeight:700, color:"#fff", display:"flex", alignItems:"center", justifyContent:"center", border:"1.5px solid var(--bg)", padding:"0 3px" }}>{unread}</span>}
       </button>
       {open && (
         <div style={{ position:"absolute", top:"calc(100% + 10px)", right:0, width:340, background:"rgba(12,15,26,0.95)", backdropFilter:"blur(20px)", border:"1px solid rgba(255,255,255,0.10)", borderRadius:16, overflow:"hidden", boxShadow:"0 20px 60px rgba(0,0,0,0.6)", animation:"slideDown .18s ease", zIndex:9999 }}>
           <div style={{ padding:"14px 18px 12px", borderBottom:"1px solid rgba(255,255,255,0.07)", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
             <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-              {Ic.bell("#fbbf24")}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{display:"block",flexShrink:0}}><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
               <span style={{ fontSize:13.5, fontWeight:700, color:"var(--text)" }}>Notifications</span>
               {unread>0&&<span style={{ padding:"1px 7px", borderRadius:99, background:"rgba(239,68,68,0.12)", border:"1px solid rgba(239,68,68,0.25)", fontSize:10, fontWeight:700, color:"#f87171" }}>{unread} nouveau{unread>1?"x":""}</span>}
             </div>
@@ -555,49 +597,74 @@ function NotifBell({ notifications, readIds, onMarkRead, onMarkAllRead }) {
 /* ══════════════════════════════════════════════════════════════════════════════
    MINI QUIZ (par cours)
 ══════════════════════════════════════════════════════════════════════════════ */
-function MiniQuiz({ quiz, accent, onComplete }) {
+function MiniQuiz({ quiz, accent, onComplete, userId }) {
   const [qi, setQi] = useState(0);
   const [sel, setSel] = useState(null);
   const [answers, setAnswers] = useState({});
-  const [phase, setPhase] = useState("quiz");
   const total = quiz.length;
-  const score = quiz.reduce((a,q,i)=>a+(answers[i]===q.a?1:0),0);
-  const pct = total>0?Math.round(score/total*100):0;
-  const passed = pct>=50;
-  const next = ()=>{ if(qi<total-1){setQi(q=>q+1);setSel(null);}else setPhase("result"); };
-  const pick = i=>{ if(sel!==null)return; setSel(i); setAnswers(p=>({...p,[qi]:i})); setTimeout(next,900); };
   const q = quiz[qi];
-  if(!q) return null;
-  if(phase==="result") return (
-    <div style={{ padding:"16px", background:passed?"rgba(52,211,153,.05)":"rgba(248,113,113,.05)", border:`1px solid ${passed?"rgba(52,211,153,.2)":"rgba(248,113,113,.18)"}`, borderRadius:10, textAlign:"center" }}>
-      <div style={{ fontSize:24, marginBottom:6 }}>{passed?"✅":"📘"}</div>
-      <div style={{ fontSize:13, fontWeight:600, color:passed?"#34d399":"#f87171", marginBottom:4 }}>{passed?"Quiz validé":"Score insuffisant"}</div>
-      <div style={{ fontSize:12, color:"var(--text3)", marginBottom:12 }}>{score}/{total} ({pct}%)</div>
-      {passed
-        ? <button className="btn btn-xs" style={{ background:"rgba(52,211,153,.1)", color:"#34d399", border:"1px solid rgba(52,211,153,.2)" }} onClick={()=>onComplete({quiz,answers})}>Continuer {Ic.arrow("#34d399")}</button>
-        : <button className="btn btn-xs btn-subtle" onClick={()=>{setQi(0);setSel(null);setAnswers({});setPhase("quiz");}}>Réessayer</button>
-      }
-    </div>
-  );
+
+  const pick = async (i) => {
+    if (sel !== null || !q) return;
+    setSel(i);
+    const newAnswers = { ...answers, [qi]: i };
+    setAnswers(newAnswers);
+
+    if (qi + 1 < total) {
+      setTimeout(() => { setQi(idx => idx + 1); setSel(null); }, 900);
+    } else {
+      setTimeout(async () => {
+        const score = quiz.reduce((a, q2, idx) => a + (newAnswers[idx] === q2.a ? 1 : 0), 0);
+        const earnedXp = total === 0 ? 5 : score === 0 ? 0 : Math.round(5 * (score / total));
+        if (userId) {
+          await Promise.all(quiz.map((q2, idx) => {
+            if (!q2.id) return Promise.resolve();
+            const isCorrect = newAnswers[idx] === q2.a;
+            const selectedOptionId = q2.optionIds?.[newAnswers[idx]] ?? null;
+            return api.post('/api/user-answers', {
+              user: { id: userId },
+              question: { id: q2.id },
+              selectedOption: selectedOptionId ? String(selectedOptionId) : null,
+              isCorrect,
+              competenceType: q2.competenceTag || 'COURS_QUIZ',
+              dateAnswered: new Date().toISOString(),
+            }).catch(() => {});
+          }));
+        }
+        onComplete({ quiz, answers: newAnswers, score, total, earnedXp });
+      }, 900);
+    }
+  };
+
+  if (!q) return null;
+  const isCorrect = sel === q.a;
+
   return (
-    <div style={{ padding:"16px", background:"rgba(255,255,255,.02)", border:"1px solid var(--border)", borderRadius:10 }}>
-      <div style={{ fontSize:10, fontWeight:600, color:"var(--text3)", textTransform:"uppercase", letterSpacing:".07em", marginBottom:10 }}>Mini Quiz — Q{qi+1}/{total}</div>
-      <div style={{ display:"flex", gap:4, marginBottom:12 }}>
-        {quiz.map((_,i)=><div key={i} style={{ height:2, flex:1, borderRadius:99, background:i<qi?accent:i===qi?"rgba(255,255,255,.4)":"rgba(255,255,255,.06)", transition:"all .3s" }} />)}
+    <div style={{ padding: "16px", background: "rgba(255,255,255,.02)", border: "1px solid var(--border)", borderRadius: 10 }}>
+      <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: 10 }}>Mini Quiz — Q{qi + 1}/{total}</div>
+      <div style={{ display: "flex", gap: 4, marginBottom: 12 }}>
+        {quiz.map((_, i) => <div key={i} style={{ height: 2, flex: 1, borderRadius: 99, background: i < qi ? accent : i === qi ? "rgba(255,255,255,.4)" : "rgba(255,255,255,.06)", transition: "all .3s" }} />)}
       </div>
-      <div style={{ fontSize:13.5, fontWeight:500, color:"var(--text)", marginBottom:12, lineHeight:1.55 }}>{q.q}</div>
-      <div style={{ display:"flex", flexDirection:"column", gap:7 }}>
-        {q.opts.map((opt,i)=>{
-          let cls="qopt";
-          if(sel!==null){if(i===q.a)cls+=" q-correct";else if(i===sel)cls+=" q-wrong";}
+      <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text)", marginBottom: 12, lineHeight: 1.55 }}>{q.q}</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+        {q.opts.map((opt, i) => {
+          let cls = "qopt";
+          if (sel !== null) { if (i === q.a) cls += " q-correct"; else if (i === sel) cls += " q-wrong"; }
           return (
-            <button key={i} className={cls} onClick={()=>pick(i)} disabled={sel!==null} style={{ borderRadius:8, fontSize:13 }}>
-              <span className="mono" style={{ width:22, height:22, borderRadius:5, flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10, fontWeight:500, background:"rgba(255,255,255,.06)", border:"1px solid var(--border2)", color:"var(--text3)" }}>{["A","B","C","D"][i]}</span>
+            <button key={i} className={cls} onClick={() => pick(i)} disabled={sel !== null} style={{ borderRadius: 8, fontSize: 13 }}>
+              <span className="mono" style={{ width: 22, height: 22, borderRadius: 5, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 500, background: "rgba(255,255,255,.06)", border: "1px solid var(--border2)", color: "var(--text3)" }}>
+                {["A","B","C","D"][i]}
+              </span>
               {opt}
             </button>
           );
         })}
       </div>
+      {sel !== null && qi + 1 < total && (
+        <div style={{ marginTop: 10, padding: "8px 12px", borderRadius: 8, background: isCorrect ? "rgba(52,211,153,.08)" : "rgba(248,113,113,.08)", border: `1px solid ${isCorrect ? "rgba(52,211,153,.2)" : "rgba(248,113,113,.2)"}`, fontSize: 12, color: isCorrect ? "#34d399" : "#f87171", textAlign: "center" }}>
+          {isCorrect ? "✓ Correct !" : `✗ Bonne réponse : ${q.opts[q.a]}`}
+        </div>
+      )}
     </div>
   );
 }
@@ -835,6 +902,21 @@ function FinalLevelQuiz({ parcours, userId, alreadyDone, onBack, onComplete }) {
   const [timeLeft, setTimeLeft] = useState(TIMER_SECONDS);
   const timerRef = useRef(null);
   const savingRef = useRef(false);
+
+  // ── Anti-triche ──────────────────────────────────────────────
+  const [blocked, setBlocked] = useState(false);
+  const [blockReason, setBlockReason] = useState(null);
+  useQuizGuard(
+    phase === 'quiz' && !blocked,
+    (reason) => {
+      setBlockReason(reason);
+      setBlocked(true);
+      if (timerRef.current) clearInterval(timerRef.current);
+    }
+  );
+  if (blocked) return <QuizBlockedOverlay reason={blockReason} />;
+  // ─────────────────────────────────────────────────────────────
+
   const total = QUESTIONS.length;
 
   const score = useMemo(() =>
@@ -875,7 +957,7 @@ function FinalLevelQuiz({ parcours, userId, alreadyDone, onBack, onComplete }) {
       await api.post("/api/scores", {
         user: { id: userId },
         score: finalPct,
-        label: "Quiz Final — Pro Intermédiaire",
+        label: "Quiz Final — Niveau Intermédiaire",
         datePassage: new Date().toISOString(),
       }).catch(() => {});
     } catch {}
@@ -1173,7 +1255,7 @@ function FinalLevelQuiz({ parcours, userId, alreadyDone, onBack, onComplete }) {
 /* ══════════════════════════════════════════════════════════════════════════════
    SESSION VIEW
 ══════════════════════════════════════════════════════════════════════════════ */
-function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkCours, onMarkCoursQuiz, onSessionQuiz, onBack, onCoursConsulted, onMiniQuizPersist }) {
+function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkCours, onMarkCoursQuiz, onSessionQuiz, onBack, onCoursConsulted, onMiniQuizPersist, userId }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [showMiniQuiz, setShowMiniQuiz] = useState(false);
   const cours = session.cours[activeIdx];
@@ -1318,7 +1400,7 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
                   <button className="btn btn-xs btn-primary" onClick={()=>setShowMiniQuiz(true)}>Démarrer {Ic.arrow()}</button>
                 </div>
               )}
-              {showMiniQuiz&&!coursQuizDone.has(cours.id)&&<MiniQuiz quiz={cours.quiz} accent={parcours.accent} onComplete={handleMiniQuizComplete} />}
+              {showMiniQuiz&&!coursQuizDone.has(cours.id)&&<MiniQuiz quiz={cours.quiz} accent={parcours.accent} onComplete={handleMiniQuizComplete} userId={userId} />}
               {coursQuizDone.has(cours.id)&&(
                 <div style={{ padding:"10px 14px", borderRadius:9, background:"rgba(52,211,153,.05)", border:"1px solid rgba(52,211,153,.18)", display:"flex", alignItems:"center", gap:9 }}>
                   {Ic.check("#34d399")} <div style={{ fontSize:13, fontWeight:500, color:"#34d399" }}>Quiz de cours validé</div>
@@ -1341,7 +1423,7 @@ function SessionView({ parcours, session, completedCours, coursQuizDone, onMarkC
 ══════════════════════════════════════════════════════════════════════════════ */
 export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate, initialUser }) {
   const navigate = useNavigate();
-  const [user, setUser] = useState({ prenom:"", nom:"", email:"", age:"", profession:"" });
+  const [user, setUser] = useState({ prenom:"", nom:"", email:"", profession:"" });
   const [userId, setUserId] = useState(null);
   // ── FLAG : empêche d'écraser le localStorage avant que la BDD réponde ──
   const [bddRestored, setBddRestored] = useState(false);
@@ -1365,6 +1447,9 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
   // États Quiz Final
   const [finalQuizDone, setFinalQuizDone] = useState(() => savedProgress?.finalQuizDone || false);
   const [finalQuizScore, setFinalQuizScore] = useState(() => savedProgress?.finalQuizScore || null);
+  // ── Scores réels pour calcul XP proportionnel ──
+  const [sessionQuizScores, setSessionQuizScores] = useState(() => savedProgress?.sessionQuizScores || {});
+  const [miniQuizScores, setMiniQuizScores] = useState(() => savedProgress?.miniQuizScores || {});
 
   // Sauvegarde automatique — SEULEMENT après restauration BDD
   useEffect(()=>{
@@ -1377,12 +1462,13 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
       sessionQuizDone: [...sessionQuizDone],
       finalQuizDone,
       finalQuizScore,
+      sessionQuizScores,
+      miniQuizScores,
 }));
     } catch {}
-  },[bddRestored,completedSessions,completedCours,coursQuizDone,sessionQuizDone,finalQuizDone,finalQuizScore,STORAGE_KEY]);
+  },[bddRestored,completedSessions,completedCours,coursQuizDone,sessionQuizDone,finalQuizDone,finalQuizScore,sessionQuizScores,miniQuizScores,STORAGE_KEY]);
 
   const [view, setView] = useState({ s:"dash", pIdx:null, sessionId:null });
-  const [readNotifIds, setReadNotifIds] = useState(new Set());
   const [expandedParcours, setExpandedParcours] = useState(new Set([0]));
   const [showProfile, setShowProfile] = useState(false);
   const [activeNav, setActiveNav] = useState("dash");
@@ -1407,7 +1493,7 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
     fetchUserProfile().then(prof => {
       if (!prof) return;
       setUserId(prof.id);
-      setUser({ prenom:prof.prenom||"", nom:prof.nom||"", email:prof.email||"", age:prof.age||"", profession:prof.profession||"" });
+      setUser({ prenom:prof.prenom||"", nom:prof.nom||"", email:prof.email||"", profession:prof.profession||"" });
     }).catch(()=>{});
   },[]);
 
@@ -1435,22 +1521,133 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
           }
           setCompletedSessions(doneSessionsFront);
           setSessionQuizDone(doneFrontIds);
+
+          // ✅ FALLBACK : Si une session est complétée, tous ses cours sont forcément consultés
+          // Ceci corrige le bug "Cours consultés : 0" quand la BDD a les sessions mais pas les consultations
+          if (doneSessionsFront.size > 0) {
+            const impliedCours = new Set();
+            for (const p of parcours) {
+              for (const sess of p.sessions) {
+                if (doneSessionsFront.has(sess.id)) {
+                  for (const c of sess.cours) impliedCours.add(c.id);
+                }
+              }
+            }
+            if (impliedCours.size > 0) {
+              setCompletedCours(prev => {
+                const merged = new Set([...prev, ...impliedCours]);
+                return merged;
+              });
+            }
+          }
         }
 
-        // Restaurer le quiz final via endpoint dédié
-        if (res.data?.userId) {
-          const uid = res.data.userId;
-          api.get("/api/scores/final-quiz-done", { params: { userId: uid, label: "Quiz Final — Niveau Intermédiaire" } })
+        // ✅ Restaurer les cours consultés + quiz final en séquence garantie
+        const uid = res.data?.userId;
+        if (uid) {
+          // 1) Récupérer les cours consultés
+          const restoreConsultations = api.get(`/api/user-answers/consultations/${uid}`)
             .then(r => {
-              if (r.data?.done) setFinalQuizDone(true);
-              setBddRestored(true);
+              const titles = r.data?.consultedCourseTitles || [];
+              if (titles.length > 0) {
+                // Mapping insensible à la casse et aux espaces en trop
+                const titleToFrontId = {};
+                const titleToFrontIdNorm = {}; // clé normalisée
+                for (const p of parcours) {
+                  for (const sess of p.sessions) {
+                    for (const c of sess.cours) {
+                      if (c.title) {
+                        titleToFrontId[c.title] = c.id;
+                        titleToFrontIdNorm[c.title.trim().toLowerCase()] = c.id;
+                      }
+                    }
+                  }
+                }
+                const restored = new Set(
+                  titles
+                    .map(t => titleToFrontId[t] || titleToFrontIdNorm[t?.trim().toLowerCase()])
+                    .filter(Boolean)
+                );
+                // Si tous les cours sont dans la BDD, restaurer directement tous les IDs
+                const allCoursIds = [];
+                for (const p of parcours) {
+                  for (const sess of p.sessions) {
+                    for (const c of sess.cours) allCoursIds.push(c.id);
+                  }
+                }
+                // Si la BDD indique plus de cours que le mapping n'en trouve,
+                // fusionner avec la progression localStorage existante
+                const finalRestored = restored.size > 0 ? restored : new Set(savedProgress?.completedCours || []);
+                if (finalRestored.size > 0) setCompletedCours(finalRestored);
+              }
             })
-            .catch(() => setBddRestored(true));
+            .catch(() => {});
+
+          // 2) Récupérer le quiz final
+          const restoreQuizFinal = api.get("/api/scores/final-quiz-done", { params: { userId: uid, label: "Quiz Final — Niveau Intermédiaire" } })
+            .then(r => {
+              if (r.data?.done) {
+                setFinalQuizDone(true);
+                return api.get("/api/scores", { params: { userId: uid } })
+                  .then(r2 => {
+                    const scores = Array.isArray(r2.data) ? r2.data : [];
+                    const entry = scores.find(s =>
+                      s.label?.includes("Quiz Final — Niveau Intermédiaire") ||
+                      s.label?.includes("Quiz Final Niveau Intermédiaire") ||
+                      s.label?.includes("Intermédiaire")
+                    );
+                    if (entry) setFinalQuizScore({ score: Math.round((entry.score / 100) * 20), pct: Math.round(entry.score) });
+                  }).catch(() => {});
+              }
+            })
+            .catch(() => {});
+
+          // 3) Restaurer les scores des quiz de session depuis la BDD → recalcul XP correct
+          const restoreSessionScores = api.get("/api/scores", { params: { userId: uid } })
+            .then(r2 => {
+              const scores = Array.isArray(r2.data) ? r2.data : [];
+              // Filtrer uniquement les scores de quiz de session (label "Quiz session — <titre>")
+              const sessionScores = scores.filter(s => s.label?.startsWith("Quiz session —"));
+              if (sessionScores.length > 0) {
+                // Construire un mapping sessionId → { score, total } depuis les sessions du parcours
+                const titleToSessId = {};
+                for (const p of parcours) {
+                  for (const sess of p.sessions) {
+                    titleToSessId[sess.title] = sess.id;
+                  }
+                }
+                const restored = {};
+                for (const s of sessionScores) {
+                  // label = "Quiz session — <sessionTitle>"
+                  const title = s.label.replace("Quiz session — ", "").trim();
+                  const sessId = titleToSessId[title];
+                  if (sessId) {
+                    // score en BDD est un pourcentage (0-100), on reconstitue score/total
+                    // On estime total = nb questions via les données BDD (défaut 4)
+                    const pctVal = Math.round(s.score);
+                    // Stocker pct pour recalculer : score = pct/100 * 20 XP max
+                    restored[sessId] = {
+                      score: Math.round((pctVal / 100) * 4), // approximation
+                      total: 4,
+                      pct: pctVal,
+                    };
+                  }
+                }
+                if (Object.keys(restored).length > 0) {
+                  setSessionQuizScores(prev => ({ ...prev, ...restored }));
+                }
+              }
+            })
+            .catch(() => {});
+
+          // 4) setBddRestored SEULEMENT quand tout est terminé
+          Promise.all([restoreConsultations, restoreQuizFinal, restoreSessionScores])
+            .finally(() => setBddRestored(true));
         } else {
           setBddRestored(true);
         }
       })
-      .catch(()=> setBddRestored(true));
+      .catch(() => setBddRestored(true));
   },[parcours]);
 
   // Charger les questions du quiz final depuis la BDD
@@ -1496,7 +1693,19 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
 
   const TOTAL_SESSIONS = useMemo(()=>parcours.reduce((s,p)=>s+p.sessions.length,0),[parcours]);
   const TOTAL_COURS = useMemo(()=>parcours.reduce((s,p)=>p.sessions.reduce((ss,sess)=>ss+sess.cours.length,0)+s,0),[parcours]);
-  const xp = completedSessions.size*30+[...coursQuizDone].length*5+sessionQuizDone.size*20+(finalQuizDone?50:0);
+  // ── XP calculés sur les vrais scores ──────────────────────────────────────
+  const sessionQuizXp = Object.values(sessionQuizScores).reduce((acc, s) => {
+    if (!s || s.total === 0) return acc;
+    return acc + Math.round(20 * (s.score / s.total));
+  }, 0);
+  const miniQuizXp = Object.values(miniQuizScores).reduce((acc, s) => {
+    if (!s || s.total === 0) return acc;
+    return acc + Math.round(5 * (s.score / s.total));
+  }, 0);
+  const finalXp = finalQuizDone && finalQuizScore
+    ? Math.round(150 * ((finalQuizScore.pct ?? 0) / 100))
+    : 0;
+  const xp = sessionQuizXp + miniQuizXp + finalXp;
   const pct = TOTAL_SESSIONS>0?Math.round(completedSessions.size/TOTAL_SESSIONS*100):0;
   const allSessionsDone = TOTAL_SESSIONS>0&&completedSessions.size>=TOTAL_SESSIONS;
 
@@ -1506,9 +1715,9 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
     finalQuizDone, finalQuizScore,
     allSessionsDone: TOTAL_SESSIONS > 0 && completedSessions.size === TOTAL_SESSIONS,
     progressionPct: TOTAL_SESSIONS > 0 ? Math.round(completedSessions.size / TOTAL_SESSIONS * 100) : 0,
-    xp: completedSessions.size * 30 + [...coursQuizDone].length * 5 + sessionQuizDone.size * 20 + (finalQuizDone ? 150 : 0),
+    xp,
     analytics: { quizScores: [], avgScore: 0, successRate: 0 },
-  }), [completedSessions, completedCours, coursQuizDone, sessionQuizDone, finalQuizDone, finalQuizScore, TOTAL_SESSIONS]);
+  }), [completedSessions, completedCours, coursQuizDone, sessionQuizDone, finalQuizDone, finalQuizScore, TOTAL_SESSIONS, xp]);
 
   const { newlyUnlocked: newAchievements, clearNewlyUnlocked } = useAchievements({ niveau: 'INTERMEDIAIRE', progressState: achieveProgressState });
   const [toastAch, setToastAch] = useState(null);
@@ -1528,8 +1737,10 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
     return completedSessions.has(parcours[pIdx].sessions[sIdx-1]?.id);
   },[completedSessions,parcours]);
 
+  // ── Notifications depuis la BDD (polling 30s) + notifs locales de progression ──
+  const { notifications: apiNotifs, unreadCount: apiUnread, markRead: markOneRead, markAllRead: markAllApiRead } = useNotifications();
   const notifications = useMemo(()=>{
-    const all=[
+    const local=[
       {id:"n0",icon:"🛡️",title:`Bienvenue${user.prenom?", "+user.prenom:""} sur SafeCyber !`,time:"Maintenant",cond:true},
       {id:"n1",icon:"⭐",title:"Commencez votre première session",time:"Il y a 1 min",cond:completedSessions.size===0},
       {id:"n2",icon:"🏅",title:"Badge débloqué — Félicitations !",time:"Il y a 2 min",cond:completedSessions.size>=1},
@@ -1537,9 +1748,22 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
       {id:"n4",icon:"🏆",title:"Mi-parcours atteint — Continuez !",time:"Il y a 10 min",cond:TOTAL_SESSIONS>0&&completedSessions.size>=Math.ceil(TOTAL_SESSIONS/2)},
       {id:"n5",icon:"⚡",title:"Quiz Final disponible — Validez votre niveau !",time:"Il y a 1 min",cond:allSessionsDone&&!finalQuizDone},
       {id:"n6",icon:"🎯",title:"Quiz Final complété — Passez au niveau Expert !",time:"Il y a 1 min",cond:allSessionsDone&&finalQuizDone},
-    ];
-    return all.filter(n=>n.cond);
-  },[completedSessions.size,allSessionsDone,finalQuizDone,user.prenom,TOTAL_SESSIONS]);
+    ].filter(n=>n.cond);
+    const fromApi = apiNotifs.map(n=>({id:n.id,icon:n.icon,title:n.text,time:n.time,isApi:true,read:n.read}));
+    return [...fromApi,...local];
+  },[apiNotifs,completedSessions.size,allSessionsDone,finalQuizDone,user.prenom,TOTAL_SESSIONS]);
+  const [localReadIds, setLocalReadIds] = useState(new Set());
+  const readNotifIds = useMemo(()=>{
+    const apiReadIds = new Set(notifications.filter(n=>n.isApi&&n.read).map(n=>n.id));
+    return new Set([...apiReadIds,...localReadIds]);
+  },[notifications,localReadIds]);
+  const setReadNotifIds = useCallback((updater)=>{
+    setLocalReadIds(prev=>{
+      const newSet = typeof updater==='function'?updater(prev):updater;
+      newSet.forEach(id=>{if(typeof id!=='string') markOneRead(id);});
+      return newSet;
+    });
+  },[markOneRead]);
 
   const go = (s,pIdx=null,sessionId=null)=>setView({s,pIdx,sessionId});
   const currentP = view.pIdx!==null?parcours[view.pIdx]:null;
@@ -1554,7 +1778,13 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
     const sessId=view.sessionId;
     setSessionQuizDone(p=>{const n=new Set(p);n.add(sessId);return n;});
     setCompletedSessions(p=>{const n=new Set(p);n.add(sessId);return n;});
-
+    // ── Stocker le vrai score pour calcul XP proportionnel ──
+    if (payload?.total > 0) {
+      setSessionQuizScores(prev => ({
+        ...prev,
+        [sessId]: { score: payload.score ?? 0, total: payload.total },
+      }));
+    }
     if(payload?.answers&&payload?.session){
       onSessionComplete({
         sessionTitle: payload.session.title,
@@ -1564,7 +1794,6 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
         score: payload.score,
         total: payload.total,
       });
-      // Les recommandations sont générées uniquement après le quiz FINAL du niveau.
     }
     go("dash");
   };
@@ -1588,31 +1817,46 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
       total: payload?.total ?? score,
     });
 
-    // ✅ Toujours marquer le niveau comme complété (indépendamment du score)
-    try {
-      const passed = JSON.parse(localStorage.getItem("safecyber_final_quiz_passed") || "{}");
-      passed.intermediaire = true;
-      localStorage.setItem("safecyber_final_quiz_passed", JSON.stringify(passed));
-    } catch {}
+    // ✅ Marquer le niveau Intermédiaire comme passé UNIQUEMENT si score >= 70%
+    if (pct >= 70) {
+      try {
+        const passed = JSON.parse(localStorage.getItem("safecyber_final_quiz_passed") || "{}");
+        passed.intermediaire = true;
+        localStorage.setItem("safecyber_final_quiz_passed", JSON.stringify(passed));
+      } catch {}
+    }
 
-    try {
-      const { default: ProProgressionService } = await import("../services/ProProgressionService");
-      const result = await ProProgressionService.completeLevelAndAdvance("INTERMEDIAIRE");
-
-      // ✅ Mettre à jour le token si un nouveau est retourné
-      if (result?.newToken) {
-        localStorage.setItem("accessToken", result.newToken);
+    // ✅ FIX : appeler completeLevelAndAdvance seulement si score >= 70%
+    // Le backend refusait avec 403 si score < 70%, bloquant le déblocage Expert en BDD
+    if (pct >= 70) {
+      try {
+        const { default: ProProgressionService } = await import("../services/ProProgressionService");
+        const result = await ProProgressionService.completeLevelAndAdvance("INTERMEDIAIRE", pct, "Quiz Final — Niveau Intermédiaire", xp);
+        if (result?.newToken) {
+          localStorage.setItem("accessToken", result.newToken);
+        }
+        window.dispatchEvent(new CustomEvent("cyberpro:level-completed", {
+          detail: { niveau: "INTERMEDIAIRE", nextLevel: "EXPERT", newToken: result?.newToken }
+        }));
+      } catch (e) {
+        console.warn("completeLevelAndAdvance INTERMEDIAIRE:", e.message);
+        window.dispatchEvent(new CustomEvent("cyberpro:level-completed", {
+          detail: { niveau: "INTERMEDIAIRE", nextLevel: "EXPERT" }
+        }));
       }
 
-      // ✅ Notifier DashboardAccessPage pour qu'il se rafraîchisse immédiatement
-      window.dispatchEvent(new CustomEvent("cyberpro:level-completed", {
-        detail: { niveau: "INTERMEDIAIRE", nextLevel: "EXPERT", newToken: result?.newToken }
-      }));
-    } catch (e) {
-      console.warn("completeLevelAndAdvance INTERMEDIAIRE:", e.message);
-      // ✅ Même en cas d'erreur API, notifier l'interface pour forcer un refresh
-      window.dispatchEvent(new CustomEvent("cyberpro:level-completed", {
-        detail: { niveau: "INTERMEDIAIRE", nextLevel: "EXPERT" }
+      // ✅ FIX XP : calcul direct depuis pct (le state React xp est stale au moment du callback)
+      const finalXpEarned = Math.round(150 * (pct / 100));
+      const totalXpToSave = sessionQuizXp + miniQuizXp + finalXpEarned;
+      if (userId && totalXpToSave > 0) {
+        try {
+          await api.post('/api/users/xp', { xp: totalXpToSave, niveau: 'INTERMEDIAIRE' });
+        } catch(e) { console.warn('Save XP PRO INTERMEDIAIRE:', e.message); }
+      }
+    } else {
+      // Score insuffisant : on notifie quand même l'UI pour rafraîchir les stats
+      window.dispatchEvent(new CustomEvent("cyberpro:quiz-final-done", {
+        detail: { niveau: "INTERMEDIAIRE", score: pct }
       }));
     }
 
@@ -1686,7 +1930,7 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
             <div style={{ display:"flex", alignItems:"center", gap:10 }}>
               <div className="logo-mark">{Ic.shield()}</div>
               <div>
-                <div style={{ fontSize:13, fontWeight:700, color:"var(--text)", letterSpacing:"-.01em" }}>SafeCyber</div>
+                <div style={{ fontSize:13, fontWeight:700, color:"var(--text)", letterSpacing:"-.01em" }}>CyberSafe</div>
                 <div style={{ fontSize:10, color:"var(--text3)", marginTop:1 }}>Academy · Intermédiaire</div>
               </div>
             </div>
@@ -1840,7 +2084,7 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
               )}
               <div style={{ padding:"5px 12px", borderRadius:6, background:"rgba(34,211,238,.07)", border:"1px solid rgba(34,211,238,.14)", fontSize:12, fontWeight:600, color:"var(--accent)" }}>{pct}%</div>
               <div style={{ padding:"5px 12px", borderRadius:6, background:"rgba(251,191,36,.06)", border:"1px solid rgba(251,191,36,.14)", fontSize:12, fontWeight:600, color:"#fbbf24", display:"flex", alignItems:"center", gap:5 }}>{Ic.star("#fbbf24")} {xp} XP</div>
-              <NotifBell notifications={notifications} readIds={readNotifIds} onMarkRead={id=>setReadNotifIds(s=>new Set([...s,id]))} onMarkAllRead={()=>setReadNotifIds(new Set(notifications.map(n=>n.id)))} />
+              <NotifBell notifications={notifications} readIds={readNotifIds} onMarkRead={id=>{if(typeof id!=='string') markOneRead(id); setReadNotifIds(s=>new Set([...s,id]));}} onMarkAllRead={()=>{markAllApiRead(); setReadNotifIds(new Set(notifications.map(n=>n.id)));}} />
               <UserDropdown user={user} onEditProfile={()=>setShowProfile(true)} onLogout={()=>{
                 AuthService.logout();
                 if(onNavigate)onNavigate("/");
@@ -2161,7 +2405,16 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
                 onSessionQuiz={()=>go("sessquiz",view.pIdx,view.sessionId)}
                 onBack={()=>go("dash")}
                 onCoursConsulted={onCoursConsulted}
-                onMiniQuizPersist={onSessionComplete}
+                userId={userId}
+                onMiniQuizPersist={(payload) => {
+                  if (payload?.courseTitle && payload?.total > 0) {
+                    setMiniQuizScores(prev => ({
+                      ...prev,
+                      [payload.courseTitle]: { score: payload.score ?? 0, total: payload.total },
+                    }));
+                  }
+                  onSessionComplete(payload);
+                }}
               />
             )}
 
@@ -2205,6 +2458,2231 @@ export default function DashboardProIntermediaire({ onNavigateToPro, onNavigate,
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

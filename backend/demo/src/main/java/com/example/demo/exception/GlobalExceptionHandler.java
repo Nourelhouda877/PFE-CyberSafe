@@ -35,14 +35,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 
-    // ── 401 : compte désactivé ou verrouillé ─────────────────────────────────
+    // ── 403 : compte suspendu (actif = false) ────────────────────────────────
     @ExceptionHandler({DisabledException.class, LockedException.class})
     public ResponseEntity<Map<String, String>> handleDisabled(Exception ex) {
-        System.err.println("[GlobalExceptionHandler] Account issue: " + ex.getMessage());
+        System.err.println("[GlobalExceptionHandler] Account suspended: " + ex.getMessage());
         Map<String, String> body = new HashMap<>();
-        body.put("message", "Ce compte est désactivé ou verrouillé");
-        body.put("type", ex.getClass().getSimpleName());
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        body.put("message", "Votre compte est suspendu. Contactez l'administrateur.");
+        body.put("type", "AccountSuspended");
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
 
     // ── 400 : toute autre RuntimeException métier ─────────────────────────────

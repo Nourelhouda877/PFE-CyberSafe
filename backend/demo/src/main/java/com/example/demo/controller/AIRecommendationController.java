@@ -193,6 +193,32 @@ public class AIRecommendationController {
     }
 
     // ════════════════════════════════════════════════════════════════
+    // DELETE /api/recommendations/user/{userId}/niveau/{niveau}
+    //
+    // Supprime la recommandation sauvegardée pour un utilisateur/niveau.
+    // Utile pour forcer une régénération complète.
+    // ════════════════════════════════════════════════════════════════
+    @org.springframework.web.bind.annotation.DeleteMapping("/user/{userId}/niveau/{niveau}")
+    public ResponseEntity<Map<String, Object>> deleteByNiveau(
+            @PathVariable Long userId,
+            @PathVariable String niveau) {
+
+        List<Recommandation> recos =
+                recommandationRepo.findLatestByUserIdAndNiveau(userId, niveau.toUpperCase());
+
+        if (recos.isEmpty()) {
+            return ResponseEntity.ok(Map.of("deleted", false, "message", "Aucune recommandation trouvée"));
+        }
+
+        recommandationRepo.deleteAll(recos);
+        return ResponseEntity.ok(Map.of(
+            "deleted", true,
+            "count", recos.size(),
+            "message", "Recommandation(s) supprimée(s) — régénération possible"
+        ));
+    }
+
+    // ════════════════════════════════════════════════════════════════
     // HELPERS
     // ════════════════════════════════════════════════════════════════
 
@@ -240,6 +266,12 @@ public class AIRecommendationController {
         dto.put("improvements",         parseJson(r.getImprovements(), List.class));
         dto.put("resources",            parseJson(r.getResources(),    List.class));
 
+        // Visuels (images + mind maps)
+        List<?> visualsList = parseJson(r.getVisuals(), List.class);
+        dto.put("visuals",              visualsList != null ? visualsList : List.of());
+        dto.put("hasVisuals",           visualsList != null && !visualsList.isEmpty());
+        dto.put("visualsExplanation",   r.getVisualsExplanation() != null ? r.getVisualsExplanation() : "");
+
         // errorsCount déduit des corrections
         List<?> corrections = (List<?>) dto.get("corrections");
         dto.put("errorsCount", corrections != null ? corrections.size() : 0);
@@ -269,3 +301,4 @@ public class AIRecommendationController {
         }
     }
 }
+

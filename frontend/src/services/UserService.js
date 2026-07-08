@@ -24,6 +24,16 @@ const UserService = {
     return res.data;
   },
 
+  /**
+   * Ajoute des XP au total cumulé de l'utilisateur (appelé à la fin de chaque niveau).
+   * @param {number} xp - Nombre d'XP à ajouter
+   * @param {string} niveau - Label du niveau complété (ex: "DEBUTANT")
+   */
+  async addXp(xp, niveau = '') {
+    const res = await api.post('/api/users/xp', { xp, niveau });
+    return res.data; // { nbXp, added, niveau }
+  },
+
   async getAllUsers() {
     const res = await api.get('/api/users');
     return res.data;

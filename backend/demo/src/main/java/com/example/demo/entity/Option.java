@@ -1,5 +1,7 @@
 package com.example.demo.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -20,8 +22,9 @@ public class Option {
 
     private Boolean isCorrect;
 
-    private Integer ordre; // ← CHAMP MANQUANT, à ajouter ici
+    private Integer ordre;
 
+    @JsonIgnore  // ← CORRECTION : évite la boucle circulaire Option → Question → Options → ...
     @ManyToOne
     @JoinColumn(name = "question_id")
     private Question question;

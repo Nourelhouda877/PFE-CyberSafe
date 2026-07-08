@@ -3,6 +3,7 @@ package com.example.demo.entity;
 import java.util.List;
 
 import com.example.demo.enums.QuizType;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
@@ -34,13 +35,16 @@ public class Quiz {
     @JoinColumn(name = "session_id")
     private Session session;
 
+    @JsonIgnore  // ← CORRECTION : évite la boucle circulaire Quiz → Cours → Quiz → ...
     @ManyToOne
     @JoinColumn(name = "cours_id")
     private Cours cours;
 
+    @JsonIgnore
     @OneToMany(mappedBy = "quiz", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
     private List<Question> questions;
 
+    @JsonIgnore
     @OneToMany(mappedBy = "quiz", cascade = CascadeType.ALL)
     private List<Score> scores;
 

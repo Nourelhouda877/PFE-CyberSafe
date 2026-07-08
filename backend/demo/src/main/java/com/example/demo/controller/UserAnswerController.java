@@ -154,9 +154,27 @@ public class UserAnswerController {
         return userAnswerService.getAnswersByUser(userId);
     }
 
+    /**
+     * ✅ Retourne les titres des cours consultés par un utilisateur.
+     * Les consultations sont stockées dans user_answer avec selectedOption = "CONSULTATION|<courseTitle>".
+     * Utilisé par le frontend (DashboardProDebutant, etc.) pour restaurer la progression au rechargement.
+     */
+    @GetMapping("/consultations/{userId}")
+    public ResponseEntity<Map<String, Object>> getConsultedCourses(@PathVariable Long userId) {
+        try {
+            List<String> titles = userAnswerService.getConsultedCourseTitlesByUser(userId);
+            System.out.println("[UserAnswerController] ✅ consultations userId=" + userId + " → " + titles.size() + " cours");
+            return ResponseEntity.ok(Map.of("consultedCourseTitles", titles));
+        } catch (Exception e) {
+            System.err.println("[UserAnswerController] ❌ consultations error: " + e.getMessage());
+            return ResponseEntity.ok(Map.of("consultedCourseTitles", List.of()));
+        }
+    }
+
     @DeleteMapping("/{id}")
     public void deleteAnswer(@PathVariable Long id) {
         userAnswerService.deleteAnswer(id);
     }
 }
+
 

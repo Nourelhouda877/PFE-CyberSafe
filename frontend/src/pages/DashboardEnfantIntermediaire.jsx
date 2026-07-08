@@ -5,14 +5,17 @@
 // Design identique à l'original
 // ═══════════════════════════════════════════════════════════════
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { getUserFromToken } from "../utils/token";
 import api from "../api/axios";
+import { toEmbedUrl } from "../utils/toEmbedUrl";
 import ChatbotButton from "../components/CyberBot/chatbotButton";
 import useRecommendationOnce from "../hooks/useRecommendationOnce";
-import LLMRecommendationsModal from "../components/LLMRecommendationModal";
-import RecommendationsHistoryModal from "../components/RecommendationsHistoryModal";
+import AIRecommendationsModal from '../components/AIRecommendationsModal';
+import { useQuizGuard } from '../hooks/useQuizGuard';
+import QuizBlockedOverlay from '../components/QuizBlockedOverlay';
+import useNotifications from '../hooks/useNotifications';
 
 // ── CSS Global ─────────────────────────────────────────────────
 const GLOBAL_CSS = `
@@ -257,7 +260,6 @@ function ProfileModal({ profile, onSave, onClose, color }) {
           { k: "nom", label: "Nom", placeholder: "Ton nom", type: "text" },
           { k: "email", label: "Email", placeholder: "email@exemple.com", type: "email" },
           { k: "age", label: "Âge", placeholder: "Ton âge", type: "number" },
-          { k: "profession", label: "Profession / Classe", placeholder: "Ex: Élève 6ème, Étudiant...", type: "text" },
         ].map(f => (
           <div key={f.k} style={{ marginBottom: 12 }}>
             <label style={{ fontSize: "0.75rem", fontWeight: 800, color: "#888", textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 4 }}>{f.label}</label>
@@ -279,47 +281,70 @@ function ProfileModal({ profile, onSave, onClose, color }) {
 
 // ── Quiz mini (après cours) — données BDD ──────────────────────
 function CourseQuiz({ quizData, onDone, color }) {
+  const questions = quizData?.questions || [];
+  const [qi, setQi] = useState(0);
   const [sel, setSel] = useState(null);
-  const [done, setDone] = useState(false);
+  const [phase, setPhase] = useState("quiz");
+  const [answers, setAnswers] = useState([]);
 
-  const q = quizData?.questions?.[0];
-  if (!q) return <div style={{ textAlign: "center", padding: 16 }}><button onClick={() => onDone({})} style={gBtn(color)}>Continuer ➜</button></div>;
+  if (!questions.length) return (
+    <div style={{ textAlign: "center", padding: 16 }}>
+      <button onClick={() => onDone({ answers: [], score: 0, total: 0 })} style={gBtn(color)}>Continuer ➜</button>
+    </div>
+  );
 
-  const opts = q.options || [];
+  const q = questions[qi];
+  const opts = q?.options || [];
   const correctIdx = opts.findIndex(o => o.isCorrect === true);
-  const correct = sel === correctIdx;
+  const isCorrect = sel === correctIdx;
+  const total = questions.length;
 
   const pick = (i) => {
     if (sel !== null) return;
     setSel(i);
-    setTimeout(() => setDone(true), 800);
+    setPhase("feedback");
   };
 
-  if (done) return (
-    <div style={{ textAlign: "center", padding: "14px 0" }}>
-      <div style={{ fontSize: "2rem", marginBottom: 6 }}>{correct ? "⭐" : "💡"}</div>
-      <div style={{ fontFamily: "'Fredoka One',cursive", fontSize: "1.15rem", color: correct ? color : "#f59e0b", marginBottom: 6 }}>
-        {correct ? "Super! Tu as bien compris!" : "Bonne tentative! Retiens bien!"}
-      </div>
-      {!correct && <div style={{ fontSize: "0.82rem", color: "#666", marginBottom: 10 }}>✅ Bonne réponse: <strong>{opts[correctIdx]?.optionText}</strong></div>}
-      <button onClick={() => onDone({ quizId: quizData.id, questionId: q.id, selectedOptionId: opts[sel]?.id, isCorrect: correct })} style={{ ...gBtn(color) }}>Continuer ➜</button>
-    </div>
-  );
+  const next = () => {
+    const newAnswers = [...answers, {
+      questionId: q.id,
+      selectedOptionId: opts[sel]?.id ?? null,
+      isCorrect: sel === correctIdx,
+      competenceTag: q.competenceTag || null,
+    }];
+    setAnswers(newAnswers);
+    if (qi + 1 < total) {
+      setQi(qi + 1);
+      setSel(null);
+      setPhase("quiz");
+    } else {
+      const correctCount = newAnswers.filter(a => a.isCorrect).length;
+      onDone({ quizId: quizData.id, answers: newAnswers, score: correctCount, total });
+    }
+  };
 
   return (
     <div>
-      <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#444", marginBottom: 12, lineHeight: 1.5 }}>🤔 {q.questionText}</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#aaa" }}>🤔 Question {qi + 1}/{total}</div>
+        <div style={{ display: "flex", gap: 4 }}>
+          {questions.map((_, i) => (
+            <div key={i} style={{ width: 8, height: 8, borderRadius: "50%", background: i < qi ? "#10b981" : i === qi ? color : "#e0e8ff", transition: "background 0.3s" }} />
+          ))}
+        </div>
+      </div>
+      <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#444", marginBottom: 12, lineHeight: 1.5 }}>{q.questionText}</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {opts.map((opt, i) => {
           let bg = "#f8faff", border = `2px solid #e0e8ff`, col = "#555";
-          if (sel !== null) {
+          if (phase === "feedback") {
             if (i === correctIdx) { bg = "#f0fff8"; border = "2px solid #10b981"; col = "#10b981"; }
-            else if (i === sel) { bg = "#fff1f1"; border = "2px solid #f87171"; col = "#f87171"; }
+            else if (i === sel)   { bg = "#fff1f1"; border = "2px solid #f87171"; col = "#f87171"; }
           }
           return (
-            <button key={opt.id} onClick={() => pick(i)} disabled={sel !== null}
-              style={{ padding: "11px 14px", borderRadius: 12, border, background: bg, color: col, textAlign: "left", fontSize: "0.9rem", fontWeight: 600, cursor: sel !== null ? "default" : "pointer", transition: "all 0.15s", display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ width: 26, height: 26, borderRadius: "50%", background: sel !== null && i === correctIdx ? "#10b981" : sel === i && i !== correctIdx ? "#f87171" : color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.78rem", fontWeight: 700, flexShrink: 0 }}>
+            <button key={opt.id} onClick={() => pick(i)} disabled={phase === "feedback"}
+              style={{ padding: "11px 14px", borderRadius: 12, border, background: bg, color: col, textAlign: "left", fontSize: "0.9rem", fontWeight: 600, cursor: phase === "feedback" ? "default" : "pointer", transition: "all 0.15s", display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ width: 26, height: 26, borderRadius: "50%", background: phase === "feedback" && i === correctIdx ? "#10b981" : phase === "feedback" && i === sel ? "#f87171" : color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.78rem", fontWeight: 700, flexShrink: 0 }}>
                 {["A", "B", "C", "D"][i]}
               </span>
               {opt.optionText}
@@ -327,18 +352,42 @@ function CourseQuiz({ quizData, onDone, color }) {
           );
         })}
       </div>
+      {phase === "feedback" && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ padding: "10px 14px", borderRadius: 11, background: isCorrect ? "#f0fff8" : "#fff1f1", border: `2px solid ${isCorrect ? "#10b981" : "#f87171"}`, fontSize: "0.85rem", fontWeight: 600, color: isCorrect ? "#065f46" : "#991b1b", marginBottom: 10, textAlign: "center" }}>
+            {isCorrect ? "⭐ Super ! Tu as bien compris !" : `💡 Bonne réponse : ${opts[correctIdx]?.optionText}`}
+          </div>
+          <button onClick={next} style={{ ...gBtn(color), width: "100%" }}>
+            {qi + 1 < total ? "Question suivante ➜" : "Terminer ✓"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 // ── Quiz général (session + final) — données BDD ───────────────
-function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title, alwaysAllowContinue = false }) {
+function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title, alwaysAllowContinue = false, isFinalQuiz = false }) {
   const [qi, setQi] = useState(0);
   const [sel, setSel] = useState(null);
   const [answers, setAnswers] = useState({});
   const [phase, setPhase] = useState("quiz");
   const [t, setT] = useState(timePerQ);
   const ref = useRef();
+
+  // ── Anti-triche (quiz final uniquement) ──────────────────────
+  const [blocked, setBlocked] = useState(false);
+  const [blockReason, setBlockReason] = useState(null);
+  useQuizGuard(
+    isFinalQuiz && phase === 'quiz' && !blocked,
+    (reason) => {
+      setBlockReason(reason);
+      setBlocked(true);
+      clearInterval(ref.current);
+    }
+  );
+  if (blocked) return <QuizBlockedOverlay reason={blockReason} />;
+  // ─────────────────────────────────────────────────────────────
 
   const total = questions.length;
   const score = Object.values(answers).filter(a => a.isCorrect).length;
@@ -370,6 +419,18 @@ function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title, a
     setTimeout(next, 700);
   };
 
+  // ── Déclencher onDone dès l'affichage du résultat pour le quiz final ──
+  // Cela permet de générer les recommandations IA même si le score < 70%.
+  // onDone gère lui-même la logique passed/failed (level-up uniquement si ≥70%).
+  const onDoneCalledRef = useRef(false);
+  useEffect(() => {
+    if (phase === "result" && isFinalQuiz && !onDoneCalledRef.current) {
+      onDoneCalledRef.current = true;
+      onDone(score, total, answers);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
   if (phase === "result") return (
     <div style={{ textAlign: "center", padding: "20px 10px" }}>
       <div style={{ fontSize: "3rem", marginBottom: 10, animation: "bounce 1s ease infinite" }}>{passed ? "🏆" : "📚"}</div>
@@ -380,7 +441,7 @@ function GeneralQuiz({ questions, onDone, onBack, color, timePerQ = 30, title, a
           ? <button onClick={() => onDone(score, total, answers)} style={gBtn(color)}>🌟 Valider!</button>
           : alwaysAllowContinue
             ? <button onClick={() => onDone(score, total, answers)} style={gBtn(color)}>➜ Continuer quand même</button>
-            : <button onClick={() => { setQi(0); setSel(null); setAnswers({}); setT(timePerQ); setPhase("quiz"); }} style={gBtn("#f59e0b")}>🔄 Réessayer!</button>}
+            : <button onClick={() => { onDoneCalledRef.current = false; setQi(0); setSel(null); setAnswers({}); setT(timePerQ); setPhase("quiz"); }} style={gBtn("#f59e0b")}>🔄 Réessayer!</button>}
         <button onClick={onBack} style={{ ...gBtn(color), background: "transparent", border: `2px solid ${color}`, color, boxShadow: "none" }}>Retour</button>
       </div>
     </div>
@@ -1228,7 +1289,7 @@ function CourseViewerInline({ course, sessionColor, onDone }) {
         <div>
           {course.videoTitre && <div style={{ fontFamily: "'Baloo 2',cursive", fontSize: "1rem", color: "#333", marginBottom: 8 }}>{course.videoTitre}</div>}
           {course.videoUrl && (
-            <iframe src={course.videoUrl} style={{ width: "100%", aspectRatio: "16/9", borderRadius: 12, border: "none", marginBottom: 10 }} title={course.videoTitre || "Vidéo"} allowFullScreen />
+            <iframe src={toEmbedUrl(course.videoUrl)} style={{ width: "100%", aspectRatio: "16/9", borderRadius: 12, border: "none", marginBottom: 10 }} title={course.videoTitre || "Vidéo"} allowFullScreen />
           )}
           {course.videoDesc && <div style={{ fontSize: "0.85rem", color: "#666", lineHeight: 1.7, marginBottom: 10 }}>{course.videoDesc}</div>}
           <button onClick={() => setPhase("quiz")} style={{ ...gBtn(sessionColor), width: "100%" }}>🎯 Mini Quiz ➜</button>
@@ -1791,12 +1852,11 @@ export default function DashboardEnfantIntermediaire() {
     consultRecommendation,
     closeModal: closeRecoModal,
   } = useRecommendationOnce({ userId, role: 'ENFANT', level: 'INTERMEDIAIRE' });
-  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [profile, setProfile] = useState({
     prenom: tokenUser?.prenom || tokenUser?.name || "",
     nom: tokenUser?.nom || tokenUser?.family_name || "",
     email: tokenUser?.email || "",
-    age: tokenUser?.age || "",
+    age: tokenUser?.age != null ? tokenUser.age : "",
     profession: tokenUser?.profession || "",
   });
 
@@ -1819,30 +1879,19 @@ export default function DashboardEnfantIntermediaire() {
   }, []);
 
   const loadProgress = () => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-      if (saved._v !== CACHE_VERSION) {
-        localStorage.removeItem(STORAGE_KEY);
-        return { sessions: new Set(), courses: {} };
-      }
-      return { sessions: new Set(saved.sessions || []), courses: saved.courses || {} };
-    } catch { return { sessions: new Set(), courses: {} }; }
+    // Toujours démarrer vide — la BDD est la seule source de vérité
+    localStorage.removeItem(STORAGE_KEY);
+    return { sessions: new Set(), courses: {} };
   };
   const [completed, setCompleted] = useState(loadProgress);
-  const [xp, setXp] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}").xp || 0; } catch { return 0; }
-  });
+  const [xp, setXp] = useState(0);
   const [showConfetti, setShowConfetti] = useState(false);
   const [badgePop, setBadgePop] = useState(null);
-  const [bonusUnlocked, setBonusUnlocked] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').bonusUnlocked || false; } catch { return false; }
-  });
+  const [bonusUnlocked, setBonusUnlocked] = useState(false);
   // levelUpUnlocked : initialisé à false, la BDD est la seule source de vérité
   const [levelUpUnlocked, setLevelUpUnlocked] = useState(false);
   const [activeBonusCourse, setActiveBonusCourse] = useState(null);
-  const [bonusCompleted, setBonusCompleted] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').bonusCompleted || {}; } catch { return {}; }
-  });
+  const [bonusCompleted, setBonusCompleted] = useState({});
   // Cours optionnels du niveau précédent (DEBUTANT) — toujours accessibles
   const [debBonusCompleted, setDebBonusCompleted] = useState(() => {
     try { return JSON.parse(localStorage.getItem('cyberkids_debutant_bonus_read') || '{}'); } catch { return {}; }
@@ -1850,12 +1899,8 @@ export default function DashboardEnfantIntermediaire() {
   useEffect(() => {
     try { localStorage.setItem('cyberkids_debutant_bonus_read', JSON.stringify(debBonusCompleted)); } catch {}
   }, [debBonusCompleted]);
-  const [finalQuizDone, setFinalQuizDone] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').finalQuizDone || false; } catch { return false; }
-  });
-  const [finalQuizScore, setFinalQuizScore] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').finalQuizScore || null; } catch { return null; }
-  });
+  const [finalQuizDone, setFinalQuizDone] = useState(false);
+  const [finalQuizScore, setFinalQuizScore] = useState(null);
   const [showProfile, setShowProfile] = useState(false);
   const [showFinalQuiz, setShowFinalQuiz] = useState(false);
 
@@ -1877,35 +1922,10 @@ export default function DashboardEnfantIntermediaire() {
   // ── Navbar ────────────────────────────────────────────────────
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
-  const [notifications, setNotifications] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('cyberkids_notifications') || 'null');
-      if (Array.isArray(saved) && saved.length > 0) return saved;
-    } catch {}
-    return [
-      { id: 1, icon: "🛡️", text: "Bienvenue sur CyberSafe Academy, Kids!", time: "Maintenant", read: false },
-      { id: 2, icon: "⭐", text: "Commence ta première session!", time: "Il y a 1 min", read: false },
-    ];
-  });
-  const unreadCount = Math.min(notifications.filter(n => !n.read).length, 10);
-  const markAllRead = () => {
-    setNotifications(p => {
-      const updated = p.map(n => ({ ...n, read: true }));
-      try { localStorage.setItem('cyberkids_notifications', JSON.stringify(updated)); } catch {}
-      return updated;
-    });
-    api.put("/api/notifications/read-all").catch(() => {});
-  };
-  const addNotification = (text, icon = "🔔") => {
-    if (!text || String(text).trim() === "") return; // ← guard: message vide rejeté par le backend
-    setNotifications(p => {
-      if (p.slice(0, 5).some(n => n.text === text)) return p;
-      const updated = [{ id: Date.now(), icon, text, time: "À l'instant", read: false }, ...p.slice(0, 9)];
-      try { localStorage.setItem('cyberkids_notifications', JSON.stringify(updated)); } catch {}
-      if (userId) api.post("/api/notifications", { icon, message: text, type: "INFO" }).catch(() => {});
-      return updated;
-    });
-  };
+
+  // ── Notifications depuis la BDD (polling 30s automatique) ────
+  const { notifications: apiNotifs, unreadCount: apiUnread, addNotification, markAllRead, markRead: markOneRead } = useNotifications();
+  const unreadCount = apiUnread;
 
   useEffect(() => {
     const close = () => { setShowNotifications(false); setShowProfileDropdown(false); };
@@ -1948,7 +1968,7 @@ export default function DashboardEnfantIntermediaire() {
           prenom: d.prenom || d.firstName || lsPrenom || p.prenom || "",
           nom:    d.nom    || d.lastName  || lsNom    || p.nom    || "",
           email: d.email || p.email || "",
-          age: d.age || p.age || "",
+          age: d.age != null ? d.age : (p.age || ""),
           profession: d.profession || p.profession || "",
         }));
       })
@@ -2007,31 +2027,6 @@ export default function DashboardEnfantIntermediaire() {
             if (d.finalQuiz.score > 0)
               setFinalQuizScore(prev => prev || { score: d.finalQuiz.score, total: 100 });
           }
-
-          // Charger notifications depuis endpoint dédié (max 10)
-          // Guard : première connexion (inscription) → supprimer les notifs auto et retirer le flag
-          try {
-            const isNewUser = localStorage.getItem('cyberkids_new_user') === 'true';
-            if (isNewUser) {
-              try { await api.delete('/api/notifications/all'); } catch (_) {}
-              localStorage.removeItem('cyberkids_new_user');
-              setNotifications([]);
-              localStorage.removeItem('cyberkids_notifications');
-            } else {
-              const notifRes = await api.get("/api/notifications");
-              const notifs = Array.isArray(notifRes.data) ? notifRes.data.slice(0, 10).map(n => ({
-                id:   n.id,
-                icon: n.icon || "🔔",
-                text: n.message || n.text || "",
-                time: n.createdAt ? new Date(n.createdAt).toLocaleDateString("fr-FR") : "Récemment",
-                read: n.isRead || n.read || false,
-              })) : [];
-              if (notifs.length > 0) {
-                setNotifications(notifs);
-                try { localStorage.setItem('cyberkids_notifications', JSON.stringify(notifs)); } catch {}
-              }
-            }
-          } catch (ne) { /* fallback localStorage */ }
 
         } catch (e) {
           console.warn("Progression non chargée:", e.message);
@@ -2181,7 +2176,7 @@ export default function DashboardEnfantIntermediaire() {
       const payload = Object.values(answersObj).map(a => ({ questionId: a.questionId, answerOption: a.optionId }));
       const lastSession = sessions[sessions.length - 1];
       if (lastSession?.id) {
-        await api.post(`/api/learning/general-quiz/${lastSession.id}/submit?userId=${userId}`, payload);
+        await api.post(`/api/learning/general-quiz/${lastSession.id}/submit?userId=${userId}&isFinal=true`, payload);
       }
     } catch (e) { console.warn("Quiz final non soumis:", e.message); }
   };
@@ -2197,9 +2192,27 @@ export default function DashboardEnfantIntermediaire() {
 
   const totalXP = sessions.reduce((s, ses) => s + (ses.cours || []).reduce((a, c) => a + (c.xp || 0), 0), 0);
   const allSessionsDone = sessions.length > 0 && sessions.every((_, i) => completed.sessions.has(i));
+
+  // ── Fusion notifs statiques (progression) + notifs API (admin/gameplay) ──
+  const notifications = useMemo(() => {
+    const staticNotifs = [
+      { id: "s0", icon: "🛡️", text: `Bienvenue sur CyberSafe Academy${profile?.prenom ? ", " + profile.prenom : ""} !`, time: "Maintenant", read: true },
+      { id: "s1", icon: "⭐", text: "Commence ta première session !", time: "Il y a 1 min", read: true, cond: completed.sessions.size === 0 },
+      { id: "s2", icon: "🏅", text: "Session terminée — Félicitations !", time: "Il y a 2 min", read: true, cond: completed.sessions.size >= 1 },
+      { id: "s3", icon: "🔓", text: "Nouvelle session disponible !", time: "Il y a 5 min", read: true, cond: completed.sessions.size >= 1 },
+      { id: "s4", icon: "⚡", text: "Quiz Final disponible — Valide ton niveau !", time: "Il y a 1 min", read: true, cond: allSessionsDone && !finalQuizDone },
+      { id: "s5", icon: "🏆", text: "Quiz Final complété — Passe au niveau Expert !", time: "Il y a 1 min", read: true, cond: finalQuizDone },
+    ].filter(n => n.cond !== false);
+    return [...apiNotifs, ...staticNotifs];
+  }, [apiNotifs, profile?.prenom, completed.sessions.size, allSessionsDone, finalQuizDone]);
   const activeSession = sessions.find(s => s.id === activeSessionId);
   const activeCourse = activeSession?.cours?.find(c => c.id === activeCourseId);
-  const progress = totalXP > 0 ? Math.round((xp / totalXP) * 100) : 0;
+  // ✅ FIX : progression basée sur les sessions dont tous les cours sont complétés
+  const sessionsWithAllCoursesDone = sessions.filter(ses =>
+    (ses.cours || []).length > 0 &&
+    (ses.cours || []).every(c => completed.courses[`${ses.id}-${c.id}`])
+  ).length;
+  const progress = sessions.length > 0 ? Math.round((sessionsWithAllCoursesDone / sessions.length) * 100) : 0;
 
   const boom = () => { setShowConfetti(true); setTimeout(() => setShowConfetti(false), 3000); };
 
@@ -2208,8 +2221,9 @@ export default function DashboardEnfantIntermediaire() {
     total: ses.cours?.length || 0,
   });
 
-  const completeSession = (sid) => {
+  const completeSession = async (sid) => {
     const idx = sessions.findIndex(s => s.id === sid);
+    if (idx === -1) return;
     setCompleted(p => ({ ...p, sessions: new Set(p.sessions).add(idx) }));
     boom();
     setBadgePop(sessions[idx]);
@@ -2229,6 +2243,9 @@ export default function DashboardEnfantIntermediaire() {
         levelUpUnlocked,
       }).catch(e => console.warn("Save session:", e.message));
     }
+    // Enroller dans la session en BDD (user_sessions) pour que le backend
+    // puisse vérifier les sessions complétées avant d'autoriser la montée de niveau
+    await enrollInSession(sid);
     // Auto-open next session if available
     const nextSession = sessions[idx + 1];
     if (nextSession) {
@@ -2266,10 +2283,11 @@ export default function DashboardEnfantIntermediaire() {
   const handleFinalQuiz = async (score, total, answersObj) => {
     const passed = total > 0 && (score / total) >= 0.7;
 
-    // ── Générer la recommandation IA à la 1ère tentative (même si score < 70%) ──
-    triggerRecommendation();
+    // ── Générer la recommandation IA une seule fois (1ère tentative uniquement) ──
+    // On attend la fin de la génération AVANT le return (quel que soit le score)
+    if (!finalQuizDone) await triggerRecommendation();
 
-    if (!passed) return;
+    if (!passed) return; // Le quiz affiche "Réessayer" — on ne valide pas le niveau
 
     setFinalQuizScore({ score, total });
     setFinalQuizDone(true);
@@ -2292,6 +2310,13 @@ export default function DashboardEnfantIntermediaire() {
     }
 
     await updateUserLevel("EXPERT");
+
+    // ── Enregistrer les XP du niveau Intermédiaire dans User.nbXp ─────
+    if (userId && xp > 0) {
+      try {
+        await api.post("/api/users/xp", { xp, niveau: "INTERMEDIAIRE" });
+      } catch(e) { console.warn("Save XP INTERMEDIAIRE:", e.message); }
+    }
 
     if (userId) {
       try {
@@ -2322,6 +2347,18 @@ export default function DashboardEnfantIntermediaire() {
     // enroll is only called in completeSession (after quiz passed)
   };
 
+  const openProfile = () => {
+    api.get("/api/users/me").then(res => {
+      const d = res.data;
+      setProfile(p => ({ ...p,
+        prenom: d.prenom || p.prenom || "",
+        nom: d.nom || p.nom || "",
+        email: d.email || p.email || "",
+        age: d.age != null ? d.age : (p.age || ""),
+      }));
+    }).catch(() => {}).finally(() => setShowProfile(true));
+  };
+
   const onProfileSave = (updated) => {
     setProfile(updated);
     if (!userId) return;
@@ -2329,6 +2366,7 @@ export default function DashboardEnfantIntermediaire() {
       prenom: updated?.prenom ?? "",
       nom: updated?.nom ?? "",
       email: updated?.email ?? "",
+      age: updated?.age ? parseInt(updated.age) : null,
     }).catch(err => console.warn("Profil non sauvegardé:", err.message));
   };
 
@@ -2378,7 +2416,7 @@ export default function DashboardEnfantIntermediaire() {
             </div>
           </div>
           {finalQuizQuestions.length > 0
-            ? <GeneralQuiz questions={finalQuizQuestions} onDone={handleFinalQuiz} onBack={() => setShowFinalQuiz(false)} color={THEME.color} timePerQ={45} title="Quiz Final" />
+            ? <GeneralQuiz questions={finalQuizQuestions} onDone={handleFinalQuiz} onBack={() => setShowFinalQuiz(false)} color={THEME.color} timePerQ={45} title="Quiz Final" isFinalQuiz={true} />
             : <LoadingScreen color={THEME.color} />
           }
         </div>
@@ -2415,22 +2453,28 @@ export default function DashboardEnfantIntermediaire() {
             </div>
             <div>
               <div style={{ fontFamily: "'Baloo 2',cursive", fontSize: "1.05rem", color: activeSession.color }}>{activeCourse.title}</div>
-              <div style={{ fontSize: "0.72rem", color: "#aaa" }}>+{activeCourse.xp} XP ⭐</div>
+              <div style={{ fontSize: "0.72rem", color: "#aaa" }}>jusqu'à +{activeCourse.xp} XP selon tes réponses ⭐</div>
             </div>
           </div>
           <CourseViewerInline
             course={activeCourse}
             sessionColor={activeSession.color}
-            onDone={async (payload) => {
-              if (payload?.questionId) {
-                await saveUserAnswer({
-                  questionId: payload.questionId,
-                  selectedOptionId: payload.selectedOptionId,
-                  isCorrect: payload.isCorrect,
-                  competenceTag: activeCourse.quiz?.questions?.[0]?.competenceTag,
-                });
+                        onDone={async (payload) => {
+              if (payload?.answers?.length > 0) {
+                await Promise.all(payload.answers.map(a =>
+                  saveUserAnswer({
+                    questionId:       a.questionId,
+                    selectedOptionId: a.selectedOptionId,
+                    isCorrect:        a.isCorrect,
+                    competenceTag:    a.competenceTag,
+                  })
+                ));
               }
-              completeCourse(activeSession.id, activeCourse.id, activeCourse.xp || 0);
+              const baseXp   = activeCourse.xp || 0;
+              const correct  = payload?.score  ?? 0;
+              const total    = payload?.total  ?? 0;
+              const earnedXp = total === 0 ? baseXp : correct === 0 ? 0 : Math.round(baseXp * (correct / total));
+              completeCourse(activeSession.id, activeCourse.id, earnedXp);
               setActiveCourseId(null);
               setSubView("home");
             }}
@@ -2513,7 +2557,7 @@ export default function DashboardEnfantIntermediaire() {
                   <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#333", marginBottom: 2 }}>{course.title}</div>
                   <div style={{ fontSize: "0.68rem", color: "#aaa", display: "flex", gap: 8 }}>
                     <span>{typeIcon} {typeLabel}</span>
-                    <span style={{ color: activeSession.color, fontWeight: 700 }}>+{course.xp} XP</span>
+                    <span style={{ color: activeSession.color, fontWeight: 700 }}>jusqu'à +{course.xp} XP ⭐</span>
                   </div>
                 </div>
                 {isDone && <span style={{ color: "#10b981", fontSize: "1.1rem" }}>✓</span>}
@@ -2668,11 +2712,7 @@ export default function DashboardEnfantIntermediaire() {
             <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
               <button onClick={() => consultRecommendation()} style={{ padding: "8px 16px", borderRadius: 99, background: "#10b981", color: "#fff", fontFamily: "'Fredoka One',cursive", fontSize: "0.8rem", border: "none", cursor: "pointer" }}>
                 📋 Consulter recommandation
-              </button>
-              <button onClick={() => setShowHistoryModal(true)} style={{ padding: "8px 16px", borderRadius: 99, background: "#6366f1", color: "#fff", fontFamily: "'Fredoka One',cursive", fontSize: "0.8rem", border: "none", cursor: "pointer" }}>
-                📚 Historique recommandations
-              </button>
-            </div>
+              </button>            </div>
           </div>
         )}
       </div>
@@ -2688,25 +2728,14 @@ export default function DashboardEnfantIntermediaire() {
 
       {/* ── Modal Recommandations IA ── */}
       {(showRecoModal || recoLoading) && (
-        <LLMRecommendationsModal
-          data={recoData}
+        <AIRecommendationsModal
+          recommendations={recoData}
+          loading={recoLoading}
           profil="ENFANT"
-          niveau="INTERMEDIAIRE"
           onClose={closeRecoModal}
-          onNextLevel={levelUpUnlocked ? onLevelUp : null}
+          onContinue={closeRecoModal}
         />
       )}
-
-      {/* ── Modal Historique Recommandations ── */}
-      {showHistoryModal && (
-        <RecommendationsHistoryModal
-          userId={userId}
-          profil="ENFANT"
-          niveau="INTERMEDIAIRE"
-          onClose={() => setShowHistoryModal(false)}
-        />
-      )}
-
       <div style={{ display: "flex", height: "100vh", overflow: "hidden", background: THEME.bg }}>
         <SharedSidebar
           theme={THEME} sessions={sessions} completed={completed} xp={xp} totalXP={totalXP > 0 ? totalXP : 1}
@@ -2718,7 +2747,7 @@ export default function DashboardEnfantIntermediaire() {
           onSelectSession={selectSession}
           onSelectBonus={(bc) => { setActiveBonusCourse(bc); setSubView("bonuscourse"); setActiveSessionId(null); setActiveView("dashboard"); setShowFinalQuiz(false); }}
           onFinalQuiz={() => { setShowFinalQuiz(true); setActiveSessionId(null); setSubView("home"); setActiveView("dashboard"); }}
-          onLevelUp={onLevelUp} onLogout={onLogout} onOpenProfile={() => setShowProfile(true)}
+          onLevelUp={onLevelUp} onLogout={onLogout} onOpenProfile={() => openProfile()}
           onNavigate={navigate}
         />
 
@@ -2742,13 +2771,15 @@ export default function DashboardEnfantIntermediaire() {
                       {unreadCount > 0 && <button onClick={markAllRead} style={{ fontSize: "0.7rem", fontWeight: 700, color: THEME.color, background: "transparent", border: "none", cursor: "pointer" }}>Tout lire</button>}
                     </div>
                     {notifications.length === 0 && <div style={{ padding: "20px", textAlign: "center", fontSize: "0.82rem", color: "#aaa" }}>Aucune notification</div>}
-                    {notifications.slice(0, 5).map(n => (
-                      <div key={n.id} style={{ padding: "11px 16px", display: "flex", alignItems: "flex-start", gap: 10, borderBottom: "1px solid #fafafa", background: n.read ? "#fff" : `${THEME.color}08` }}>
+                    <div style={{ maxHeight: 320, overflowY: "auto" }}>
+                    {notifications.map(n => (
+                      <div key={n.id} onClick={() => markOneRead(n.id)} style={{ padding: "11px 16px", display: "flex", alignItems: "flex-start", gap: 10, borderBottom: "1px solid #fafafa", background: n.read ? "#fff" : `${THEME.color}08`, cursor: "pointer" }}>
                         <div style={{ width: 34, height: 34, borderRadius: "50%", flexShrink: 0, background: n.read ? "#f5f5f5" : `${THEME.color}20`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1rem" }}>{n.icon}</div>
                         <div style={{ flex: 1 }}><div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#333", marginBottom: 2 }}>{n.text}</div><div style={{ fontSize: "0.65rem", color: "#aaa" }}>{n.time}</div></div>
                         {!n.read && <div style={{ width: 8, height: 8, borderRadius: "50%", background: THEME.color, flexShrink: 0, marginTop: 4 }} />}
                       </div>
                     ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -2771,7 +2802,7 @@ export default function DashboardEnfantIntermediaire() {
                       <div style={{ fontSize: "0.68rem", color: "#aaa", marginBottom: 6 }}>{profile?.email || ""}</div>
                       <div style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 99, background: `${THEME.color}18`, color: THEME.color, fontSize: "0.7rem", fontWeight: 800 }}>{THEME.mascot} {THEME.label}</div>
                     </div>
-                    <div onClick={() => { setShowProfile(true); setShowProfileDropdown(false); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 11, cursor: "pointer", fontSize: "0.83rem", fontWeight: 700, color: "#444", transition: "background 0.15s" }} onMouseEnter={e => e.currentTarget.style.background = "#f5f5f8"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}><span>✏️</span>Modifier profil</div>
+                    <div onClick={() => { openProfile(); setShowProfileDropdown(false); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 11, cursor: "pointer", fontSize: "0.83rem", fontWeight: 700, color: "#444", transition: "background 0.15s" }} onMouseEnter={e => e.currentTarget.style.background = "#f5f5f8"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}><span>✏️</span>Modifier profil</div>
                     <div onClick={() => { routerNavigate("/DashboardAccess"); setShowProfileDropdown(false); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 11, cursor: "pointer", fontSize: "0.83rem", fontWeight: 700, color: "#444", transition: "background 0.15s" }} onMouseEnter={e => e.currentTarget.style.background = "#f5f5f8"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}><span>🎮</span>Mes Niveaux</div>
                     <div style={{ height: 1, background: "#f0f0f0", margin: "6px 0" }} />
                     <div onClick={() => { localStorage.removeItem("accessToken"); localStorage.removeItem("userLevel"); routerNavigate("/"); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 11, cursor: "pointer", fontSize: "0.83rem", fontWeight: 700, color: "#ef4444", transition: "background 0.15s" }} onMouseEnter={e => e.currentTarget.style.background = "#fff5f5"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}><span>🔓</span>Déconnecter</div>
@@ -2793,3 +2824,485 @@ export default function DashboardEnfantIntermediaire() {
     </>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

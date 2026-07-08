@@ -48,6 +48,7 @@ public class JwtUtil {
         if (user.getNiveau() != null) b.claim("niveau", user.getNiveau().name());
         if (user.getPrenom() != null) b.claim("prenom", user.getPrenom());
         if (user.getNom() != null) b.claim("nom", user.getNom());
+        if (user.getAge() != null) b.claim("age", user.getAge());
 
         return b.signWith(getSigningKey(), SignatureAlgorithm.HS256).compact();
     }
@@ -79,3 +80,6 @@ public class JwtUtil {
         }
     }
 }
+
+
+

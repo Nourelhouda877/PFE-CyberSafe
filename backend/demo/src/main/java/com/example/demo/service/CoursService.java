@@ -21,7 +21,26 @@ public class CoursService {
         this.quizService = quizService;
     }
 
+    /**
+     * Convertit automatiquement une URL YouTube watch en URL embed.
+     * Ex: https://www.youtube.com/watch?v=ABC123  ->  https://www.youtube.com/embed/ABC123
+     */
+    private String toEmbedUrl(String url) {
+        if (url == null || url.isBlank()) return url;
+        if (url.contains("youtube.com/embed/")) return url;
+        if (url.contains("youtube.com/watch")) {
+            String videoId = url.replaceAll(".*[?&]v=([^&]+).*", "$1");
+            return "https://www.youtube.com/embed/" + videoId;
+        }
+        if (url.contains("youtu.be/")) {
+            String videoId = url.replaceAll(".*youtu\\.be/([^?&]+).*", "$1");
+            return "https://www.youtube.com/embed/" + videoId;
+        }
+        return url;
+    }
+
     public Cours createCours(Cours cours){
+        cours.setVideoUrl(toEmbedUrl(cours.getVideoUrl()));
         return coursRepository.save(cours);
     }
 
@@ -34,6 +53,7 @@ public class CoursService {
     }
 
     public Cours updateCours(Cours cours){
+        cours.setVideoUrl(toEmbedUrl(cours.getVideoUrl()));
         return coursRepository.save(cours);
     }
 
@@ -97,4 +117,5 @@ public class CoursService {
             .collect(Collectors.toList());
     }
 }
+
 
